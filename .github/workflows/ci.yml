@@ -60,7 +60,7 @@ jobs:
             "platforms;android-35" "build-tools;35.0.1" "ndk;27.0.12077973"
       - name: nsh CLI + android 组件
         run: |
-          curl -sL https://github.com/longbridge/nsh/releases/latest/download/nsh-linux-x86_64.tar.gz | tar xz -C /tmp
+          curl -sL https://github.com/longbridge/nsh/releases/download/v0.6.1/nsh-linux-x86_64.tar.gz | tar xz -C /tmp
           /tmp/nsh/bin/nsh --version
           /tmp/nsh/bin/nsh component add android
       - uses: dtolnay/rust-toolchain@master

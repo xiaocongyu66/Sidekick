@@ -8,7 +8,11 @@ use nsh_core::prelude::*;
 use crate::settings::Settings;
 use crate::store;
 
-const PROVIDERS: [(&str, &str); 2] = [("anthropic", "Anthropic"), ("openai", "OpenAI")];
+const PROVIDERS: [(&str, &str); 3] = [
+    ("", "自动"),
+    ("anthropic", "Anthropic"),
+    ("openai", "OpenAI"),
+];
 
 #[derive(Clone)]
 struct Draft {

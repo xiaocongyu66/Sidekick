@@ -367,10 +367,10 @@ fn user_footer() -> impl IntoElement {
 
 fn provider_summary() -> String {
     let settings = store::current_settings();
-    if settings.has_key() {
-        format!("{} · 已配置", settings.provider)
-    } else {
-        "未配置模型服务 · 点「模型服务」".to_owned()
+    match settings.provider_choice() {
+        Some(provider) if settings.has_key() => format!("{provider} · 已配置"),
+        Some(provider) => format!("{provider} · 未填 API Key"),
+        None => "自动 · 未配置 API Key".to_owned(),
     }
 }
 

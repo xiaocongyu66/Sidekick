@@ -20,15 +20,12 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// 从存储读（引擎线程调用；storage 调用是同步的）。
+    /// 从存储读（引擎线程调用；storage 调用是同步的）。未配置时 provider
+    /// 为空：交给 harn 自动探测（无 key 即用 mock，方便本机/CI 跑通）。
     pub(crate) fn load() -> Settings {
         let get = |key: &str| Storage::get_item(key).unwrap_or_default();
-        let mut provider = get(KEY_PROVIDER);
-        if provider.is_empty() {
-            provider = "anthropic".to_owned();
-        }
         Settings {
-            provider,
+            provider: get(KEY_PROVIDER),
             model: get(KEY_MODEL),
             api_key: get(KEY_API_KEY),
             base_url: get(KEY_BASE_URL),
@@ -46,5 +43,11 @@ impl Settings {
     /// 是否已填 API Key（Anthropic/OpenAI 需要）。
     pub(crate) fn has_key(&self) -> bool {
         !self.api_key.trim().is_empty()
+    }
+
+    /// 用户选了具体 provider（而非「自动」）。
+    pub(crate) fn provider_choice(&self) -> Option<String> {
+        let provider = self.provider.trim();
+        (!provider.is_empty()).then(|| provider.to_owned())
     }
 }

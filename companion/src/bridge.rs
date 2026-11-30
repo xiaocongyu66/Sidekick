@@ -63,7 +63,7 @@ pub(crate) fn start(settings: Settings) {
 fn config_for(settings: &Settings) -> anyhow::Result<Config> {
     // `Config::resolve` 返回 harn 自身的错误类型，这里并入 anyhow。
     let config = Config::resolve(ConfigOverrides {
-        provider: Some(settings.provider.clone()),
+        provider: settings.provider_choice(),
         model: non_empty(&settings.model),
         anthropic_api_key: non_empty(&settings.api_key),
         openai_api_key: non_empty(&settings.api_key),

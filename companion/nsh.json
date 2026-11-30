@@ -2,6 +2,7 @@
   "name": "暖灯",
   "id": "com.yg.companion",
   "appearance": "system",
+  "theme": "theme.json",
   "rust": ".",
   "root": "App",
   "capabilities": {

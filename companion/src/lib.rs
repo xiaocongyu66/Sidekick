@@ -88,7 +88,7 @@ fn header() -> impl IntoElement {
                 .flex_1()
                 .gap(px(2.0))
                 .child(
-                    text(move || character_label())
+                    text(character_label)
                         .text_size(px(16.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(move || theme().foreground),
@@ -358,7 +358,7 @@ fn user_footer() -> impl IntoElement {
                         .text_color(move || theme().foreground),
                 )
                 .child(
-                    text(move || provider_summary())
+                    text(provider_summary)
                         .text_size(px(11.5))
                         .text_color(move || theme().muted_foreground),
                 ),

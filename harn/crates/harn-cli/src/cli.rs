@@ -183,6 +183,8 @@ impl Cli {
             session_id: self.resume.clone(),
             continue_latest: self.continue_latest,
             system_prompt: self.system_prompt.clone(),
+            anthropic_api_key: None,
+            openai_api_key: None,
         }
     }
 }

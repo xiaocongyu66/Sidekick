@@ -28,6 +28,8 @@ pub(crate) enum ChatCommand {
     Send(SharedString),
     /// 导入角色卡原始字节（PNG 或 JSON）。
     LoadCard(Vec<u8>),
+    /// 模型服务设置变更：后台按新配置重建 agent。
+    Reconfigure(crate::settings::Settings),
 }
 
 /// 后台 → UI 的事件。
@@ -53,6 +55,12 @@ struct ChatState {
     draft: Signal<SharedString>,
     busy: Signal<bool>,
     character_name: Signal<Option<SharedString>>,
+    /// 左侧抽屉是否打开。
+    drawer: Signal<bool>,
+    /// 设置面板是否打开。
+    settings_open: Signal<bool>,
+    /// 已保存的模型服务设置（引擎线程副本）。
+    settings: Signal<crate::settings::Settings>,
     to_agent: Option<tokio::sync::mpsc::UnboundedSender<ChatCommand>>,
 }
 
@@ -66,6 +74,9 @@ impl Default for ChatState {
             draft: signal(SharedString::default()),
             busy: signal(false),
             character_name: signal(None),
+            drawer: signal(false),
+            settings_open: signal(false),
+            settings: signal(crate::settings::Settings::load()),
             to_agent: None,
         }
     }
@@ -73,6 +84,67 @@ impl Default for ChatState {
 
 fn state() -> Signal<ChatState> {
     global::<ChatState>()
+}
+
+/// 启动时读取的设置（供 bridge 建 agent）。
+pub(crate) fn initial_settings() -> crate::settings::Settings {
+    settings_state().get()
+}
+
+fn settings_state() -> Signal<crate::settings::Settings> {
+    state().with_untracked(|state| state.settings)
+}
+
+fn drawer() -> Signal<bool> {
+    state().with_untracked(|state| state.drawer)
+}
+
+fn settings_flag() -> Signal<bool> {
+    state().with_untracked(|state| state.settings_open)
+}
+
+/// 绑定：抽屉开合。
+pub(crate) fn drawer_open() -> bool {
+    drawer().get()
+}
+
+pub(crate) fn set_drawer(open: bool) {
+    drawer().set(open);
+}
+
+/// 绑定：设置面板开合。
+pub(crate) fn settings_open() -> bool {
+    settings_flag().get()
+}
+
+pub(crate) fn set_settings_open(open: bool) {
+    settings_flag().set(open);
+}
+
+/// 绑定：已保存的设置。
+pub(crate) fn current_settings() -> crate::settings::Settings {
+    settings_state().get()
+}
+
+/// 往对话里加一条系统提示（UI 侧发起，不经后台）。
+pub(crate) fn push_info(text: SharedString) {
+    messages().update(|messages| {
+        messages.push(Message {
+            role: Role::Info,
+            text,
+        })
+    });
+}
+
+/// 保存设置：写存储，并让后台按新配置重建 agent。
+pub(crate) fn save_settings(next: crate::settings::Settings) {
+    next.save();
+    settings_state().set(next.clone());
+    state().with(|state| {
+        if let Some(sender) = state.to_agent.clone().as_ref() {
+            let _ = sender.send(ChatCommand::Reconfigure(next.clone()));
+        }
+    });
 }
 
 fn messages() -> Signal<Vec<Message>> {
@@ -150,10 +222,12 @@ pub(crate) fn submit() {
         return;
     }
     draft().set(SharedString::default());
-    messages().update(|messages| messages.push(Message {
-        role: Role::User,
-        text: text.clone(),
-    }));
+    messages().update(|messages| {
+        messages.push(Message {
+            role: Role::User,
+            text: text.clone(),
+        })
+    });
     busy().set(true);
     state().with_untracked(|state| {
         if let Some(sender) = state.to_agent.clone().as_ref() {
@@ -166,10 +240,12 @@ pub(crate) fn submit() {
 pub(crate) fn apply(event: BridgeEvent) {
     match event {
         BridgeEvent::Started { model } => {
-            messages().update(|messages| messages.push(Message {
-                role: Role::Info,
-                text: format!("后台就绪 · 模型 {model}").into(),
-            }));
+            messages().update(|messages| {
+                messages.push(Message {
+                    role: Role::Info,
+                    text: format!("后台就绪 · 模型 {model}").into(),
+                })
+            });
         }
         BridgeEvent::Delta(delta) => {
             messages().update(|messages| {
@@ -177,7 +253,10 @@ pub(crate) fn apply(event: BridgeEvent) {
                     .last()
                     .is_none_or(|last| !matches!(last.role, Role::Assistant));
                 if starts_new {
-                    messages.push(Message { role: Role::Assistant, text: delta });
+                    messages.push(Message {
+                        role: Role::Assistant,
+                        text: delta,
+                    });
                 } else if let Some(last) = messages.last_mut() {
                     let mut combined = String::from(last.text.as_str());
                     combined.push_str(&delta);
@@ -186,16 +265,20 @@ pub(crate) fn apply(event: BridgeEvent) {
             });
         }
         BridgeEvent::Info(text) => {
-            messages().update(|messages| messages.push(Message {
-                role: Role::Info,
-                text,
-            }));
+            messages().update(|messages| {
+                messages.push(Message {
+                    role: Role::Info,
+                    text,
+                })
+            });
         }
         BridgeEvent::Error(text) => {
-            messages().update(|messages| messages.push(Message {
-                role: Role::Info,
-                text: format!("⚠ {text}").into(),
-            }));
+            messages().update(|messages| {
+                messages.push(Message {
+                    role: Role::Info,
+                    text: format!("⚠ {text}").into(),
+                })
+            });
         }
         BridgeEvent::Done => {
             busy().set(false);

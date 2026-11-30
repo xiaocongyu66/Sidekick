@@ -373,6 +373,9 @@ pub struct ConfigOverrides {
     pub session_id: Option<String>,
     pub continue_latest: bool,
     pub system_prompt: Option<String>,
+    /// API 密钥，优先于环境变量（embedding app 的运行时配置）。
+    pub anthropic_api_key: Option<String>,
+    pub openai_api_key: Option<String>,
 }
 
 impl Config {
@@ -454,14 +457,21 @@ impl Config {
             .unwrap_or(30)
             .clamp(1, 500);
 
-        let anthropic_api_key = env("ANTHROPIC_API_KEY")
-            .ok()
+        let anthropic_api_key = overrides
+            .anthropic_api_key
+            .clone()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| env("ANTHROPIC_API_KEY").ok())
             .or_else(|| env("ANTHROPIC_AUTH_TOKEN").ok());
         let anthropic_base_url = env("ANTHROPIC_BASE_URL")
             .ok()
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| "https://api.anthropic.com".to_string());
-        let openai_api_key = env("OPENAI_API_KEY").ok();
+        let openai_api_key = overrides
+            .openai_api_key
+            .clone()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| env("OPENAI_API_KEY").ok());
         let openai_base_url = overrides
             .base_url
             .clone()

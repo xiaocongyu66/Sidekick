@@ -23,10 +23,10 @@ impl Default for Draft {
     fn default() -> Self {
         let current = store::current_settings();
         Self {
-            provider: signal(current.provider.as_str().into()),
-            model: signal(current.model.as_str().into()),
-            api_key: signal(current.api_key.as_str().into()),
-            base_url: signal(current.base_url.as_str().into()),
+            provider: signal(SharedString::from(current.provider.clone())),
+            model: signal(SharedString::from(current.model.clone())),
+            api_key: signal(SharedString::from(current.api_key.clone())),
+            base_url: signal(SharedString::from(current.base_url.clone())),
             saved: signal(false),
         }
     }
@@ -39,10 +39,10 @@ fn draft() -> Signal<Draft> {
 fn open_with(current: &Settings) {
     let d = draft();
     d.update(|d| {
-        d.provider.set(current.provider.as_str().into());
-        d.model.set(current.model.as_str().into());
-        d.api_key.set(current.api_key.as_str().into());
-        d.base_url.set(current.base_url.as_str().into());
+        d.provider.set(SharedString::from(current.provider.clone()));
+        d.model.set(SharedString::from(current.model.clone()));
+        d.api_key.set(SharedString::from(current.api_key.clone()));
+        d.base_url.set(SharedString::from(current.base_url.clone()));
         d.saved.set(false);
     });
 }
@@ -140,7 +140,7 @@ fn provider_row(selected_signal: Signal<SharedString>) -> impl IntoElement {
         let selected = move || selected_signal.get().as_str() == value;
         row = row.child(
             button()
-                .on_press(move || selected_signal.set(value.into()))
+                .on_press(move || selected_signal.set(SharedString::from(value.to_owned())))
                 .flex_1()
                 .py(px(11.0))
                 .rounded(px(14.0))

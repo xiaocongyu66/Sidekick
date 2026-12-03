@@ -1,45 +1,48 @@
-# Sidekick — 手机情感陪伴 Agent
+# Sidekick — 暖灯
 
-「暖灯」：nsh（Native Shell）纯 Rust 手机 app，同进程内嵌 [harn](./harn) agent
-harness 作为后端。一套 Rust 代码，iOS / Android / macOS / Windows / Linux / Web。
+「暖灯」已迁移到 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）：前端、Agent 后端、Provider/API Key 管理与插件运行时统一由 DSH 提供。原 Rust/nsh/harn 实现已移除。
 
 ## 仓库结构
 
-```
-companion/   nsh app：聊天 UI + harn 桥接 + 「暖灯」人设
-harn/        Rust coding-agent harness（裁剪版：无 TUI、无 Web，纯后端 + daemon）
-bootstrap.sh 拉取 nsh 框架源码（companion 的 path 依赖，不进本仓库）
+```text
+deepseek-harness/   DSH 源码子模块（前端 + 后端 + 插件系统）
 ```
 
-## 准备
+MD3 Expressive、液态玻璃和自定义背景图暂未开始，等待后续通知。
+
+## 初始化
 
 ```bash
-./bootstrap.sh          # 克隆 nsh-src/（上游 longbridge/nsh）
-cd companion && cargo test   # 无头冒烟（无需 GUI）
+git submodule update --init --recursive
+cd deepseek-harness
+corepack enable
+pnpm install
 ```
 
-## 开发
+DSH 要求 Node.js `^24.22.3 || >=26.13.1`，pnpm 版本由仓库 `packageManager` 固定为 `11.28.5`。
 
-桌面（macOS / Windows / Linux+GTK4.14+）：
+## 构建与运行
 
 ```bash
-cd companion && cargo run
+pnpm run build
+pnpm dsh web --no-open
 ```
 
-手机与 Web（需 nsh CLI：<https://nsh.dev/docs/installation>）：
+开发模式（自动构建并监听 client bundle 变化）：
 
 ```bash
-cd companion
-nsh run --target android        # 或 ios / web / ios-simulator
-nsh package --target android    # 打包
+pnpm run dev:web --no-open
 ```
 
-## 接入真实模型
+默认 Web 地址为 `http://127.0.0.1:3080`。
 
-默认无 API key 时走 harn 的离线 mock。接真实模型：
+## 模型配置
+
+DSH 从环境变量或仓库根目录 `.env` 读取真实模型凭据：
 
 ```bash
-export OPENAI_API_KEY=sk-...    # 或 ANTHROPIC_API_KEY
+DEEPSEEK_API_KEY=sk-...
+DEEPSEEK_BASE_URL=https://...   # 可选
 ```
 
-人设在 `companion/src/prompt.rs`，经 `ConfigOverrides.system_prompt` 注入 harn。
+不要提交真实凭据。

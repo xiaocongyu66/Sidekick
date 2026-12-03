@@ -128,15 +128,15 @@ function Drawer(props: { open: boolean; onOpenChange: (open: boolean) => void; o
         </View>
       </View>
 
-      <Button label="连接与模型设置" variant="secondary" onPress={props.onSettings} />
+      <Button label="模型与 API 设置" variant="secondary" onPress={props.onSettings} />
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.sidebarAccent, borderRadius: radius.control, padding: 10 }}>
         <Avatar name="你" size={36} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: colors.sidebarForeground }}>本地用户</Text>
-          <Text style={{ numberOfLines: 1, fontSize: 10, color: colors.mutedForeground }}>{getConfig()?.baseUrl ?? "未配置"}</Text>
+          <Text style={{ numberOfLines: 1, fontSize: 10, color: colors.mutedForeground }}>{getConfig()?.model ?? "未配置"}</Text>
         </View>
-        <IconButton label="断开连接" glyph="⏏" onPress={disconnect} />
+        <IconButton label="关闭当前会话" glyph="⏏" onPress={disconnect} />
       </View>
     </Sheet>
   );
@@ -157,13 +157,13 @@ function SettingsSheet(props: { open: boolean; onOpenChange: (open: boolean) => 
       open={props.open}
       onOpenChange={({ open }) => props.onOpenChange(open)}
       side="bottom"
-      accessibilityLabel="连接与模型设置"
+      accessibilityLabel="模型与 API 设置"
       closeOnSwipe
       popupStyle={{ maxHeight: windowSize().height * 0.9, backgroundColor: colors.card, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 18, gap: 14 }}
       backdropStyle={{ backgroundColor: alpha(colors.foreground, 0.3) }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Text style={{ flex: 1, fontSize: 19, fontWeight: "700", color: colors.foreground }}>连接与模型</Text>
+        <Text style={{ flex: 1, fontSize: 19, fontWeight: "700", color: colors.foreground }}>模型与 API</Text>
         <IconButton label="关闭设置" glyph="×" onPress={() => props.onOpenChange(false)} />
       </View>
       <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 14, paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
@@ -172,7 +172,7 @@ function SettingsSheet(props: { open: boolean; onOpenChange: (open: boolean) => 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={{ fontSize: 15, fontWeight: "600", color: colors.foreground }}>DSH 模型目录</Text>
-              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>Provider 与 API Key 在 DSH 端管理</Text>
+              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>API Key 保存在本机，DSH 在 APK 内运行</Text>
             </View>
             <Button label="刷新" size="small" variant="secondary" onPress={() => { void refreshCatalog(); }} />
           </View>

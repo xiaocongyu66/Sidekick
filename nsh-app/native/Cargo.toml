@@ -1,0 +1,20 @@
+[package]
+name = "sidekick-native"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+nsh-core = { path = "../../nsh-src/crates/nsh-core" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+nsh-platform-android = { path = "../../nsh-src/crates/nsh-platform-android" }
+flate2 = "1"
+libloading = "0.8"
+serde_json = "1"
+tar = "0.4"
+tokio = { version = "1", features = ["rt", "time", "net", "sync", "io-util"] }

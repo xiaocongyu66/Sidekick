@@ -5,6 +5,7 @@
   "build": 1,
   "icon": "icon.png",
   "appearance": "system",
+  "rust": "native",
   "window": {
     "title": "Sidekick"
   },

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { connect, type WebSocketConnection } from "websocket";
+import { Backend } from "sidekick/native";
 
 export type ConnectionStatus =
   | "idle"
@@ -11,8 +11,8 @@ export type ConnectionStatus =
   | "error";
 
 export interface DshConfig {
-  readonly baseUrl: string;
-  readonly token: string;
+  readonly apiKey: string;
+  readonly model: string;
 }
 
 export interface SessionSummary {
@@ -92,19 +92,6 @@ interface WireEvent {
   readonly surfaceOp?: unknown;
 }
 
-interface RpcFailure {
-  readonly code: string;
-  readonly message: string;
-  readonly details: unknown;
-}
-
-export class DshRpcError extends Error {
-  constructor(readonly code: string, message: string, readonly details: unknown) {
-    super(message);
-    this.name = "DshRpcError";
-  }
-}
-
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -119,50 +106,6 @@ function numberValue(value: unknown): number | undefined {
 
 function arrayValue(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
-}
-
-export function normalizeBaseUrl(input: string): string {
-  const trimmed = input.trim();
-  if (trimmed === "") throw new Error("请输入 DSH 地址");
-  const candidate = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//u.test(trimmed) ? trimmed : `http://${trimmed}`;
-  const url = new URL(candidate);
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("DSH 地址只支持 http 或 https");
-  }
-  if (url.username !== "" || url.password !== "") {
-    throw new Error("DSH 地址不能包含用户名或密码");
-  }
-  url.search = "";
-  url.hash = "";
-  if (!url.pathname.endsWith("/")) url.pathname += "/";
-  return url.href;
-}
-
-export function cookieFromSetCookie(values: readonly string[]): string {
-  for (const value of values) {
-    const pair = value.split(";", 1)[0]?.trim() ?? "";
-    const at = pair.indexOf("=");
-    if (at <= 0) continue;
-    const name = pair.slice(0, at).trim();
-    const cookieValue = pair.slice(at + 1).trim();
-    if (name.startsWith("dsh-auth-") && cookieValue !== "") return `${name}=${cookieValue}`;
-  }
-  throw new Error("DSH 没有签发浏览器会话 cookie");
-}
-
-export function parseRpcResponse(value: unknown, rpcId: string): { ok: true; value: unknown } | { ok: false; error: RpcFailure } {
-  if (!isRecord(value) || value.type !== "server-response" || value.rpcId !== rpcId || !isRecord(value.result)) {
-    throw new Error("DSH 返回了无效的 RPC 响应");
-  }
-  if (value.result.ok === true) return { ok: true, value: value.result.value };
-  if (value.result.ok !== false || !isRecord(value.result.error)) {
-    throw new Error("DSH 返回了无效的 RPC 结果");
-  }
-  const error = value.result.error;
-  const code = stringValue(error.code);
-  const message = stringValue(error.message);
-  if (code === undefined || message === undefined) throw new Error("DSH 返回了无效的 RPC 错误");
-  return { ok: false, error: { code, message, details: error.details } };
 }
 
 function textFromContent(content: unknown): string {
@@ -390,6 +333,12 @@ class MessageProjection {
     this.running = false;
   }
 
+  restore(messages: readonly ChatMessage[]): void {
+    this.messages = [...messages];
+    this.drafts.clear();
+    this.running = false;
+  }
+
   replaceHistory(records: readonly unknown[]): void {
     const pending = this.messages.filter((message): message is Extract<ChatMessage, { kind: "user" }> =>
       message.kind === "user" && (message.status === "sending" || message.status === "failed"));
@@ -578,6 +527,8 @@ class MessageProjection {
     const text = textFromContent(message?.content);
     if (kind === "user") {
       const requestId = stringValue(source?.rpcId);
+      this.messages = this.messages.filter((item) =>
+        !(item.kind === "user" && item.seq === undefined && item.status !== "failed" && item.text === text));
       const id = stringValue(message?.id) ?? `user:${event.seq}`;
       if (requestId !== undefined) {
         this.messages = this.messages.filter((item) => !(item.kind === "user" && item.requestId === requestId));
@@ -683,81 +634,18 @@ export function projectSessionRunning(records: readonly unknown[], previousRunni
   return projection.isRunning();
 }
 
-function parseSessions(value: unknown): SessionSummary[] {
-  if (!isRecord(value)) return [];
-  const sessions: SessionSummary[] = [];
-  for (const item of arrayValue(value.items)) {
-    if (!isRecord(item)) continue;
-    const sessionId = stringValue(item.sessionId);
-    const updatedAt = numberValue(item.updatedAt);
-    if (sessionId === undefined || updatedAt === undefined) continue;
-    sessions.push({
-      sessionId,
-      updatedAt,
-      running: item.running === true,
-      blank: item.blank === true,
-      ...(stringValue(item.cwd) === undefined ? {} : { cwd: stringValue(item.cwd) }),
-    });
-  }
-  return sessions;
-}
-
-function parseModelCatalog(value: unknown): ModelCatalog {
-  if (!isRecord(value)) throw new Error("DSH 返回了无效的模型目录");
-  const defaultSelection = isRecord(value.default) ? value.default : undefined;
-  const provider = stringValue(defaultSelection?.provider);
-  const model = stringValue(defaultSelection?.model);
-  if (provider === undefined || model === undefined) throw new Error("DSH 模型目录缺少默认模型");
-  const groups: ModelCatalog["groups"][number][] = [];
-  for (const item of arrayValue(value.groups)) {
-    if (!isRecord(item)) continue;
-    const id = stringValue(item.id);
-    const name = stringValue(item.name);
-    if (id === undefined || name === undefined) continue;
-    const models: { id: string; name: string }[] = [];
-    for (const entry of arrayValue(item.models)) {
-      if (!isRecord(entry)) continue;
-      const modelId = stringValue(entry.id);
-      const modelName = stringValue(entry.name);
-      if (modelId !== undefined && modelName !== undefined) models.push({ id: modelId, name: modelName });
-    }
-    groups.push({ id, name, models });
-  }
-  const failures: ModelCatalog["failures"][number][] = [];
-  for (const item of arrayValue(value.failures)) {
-    if (!isRecord(item)) continue;
-    const id = stringValue(item.id);
-    const name = stringValue(item.name);
-    const message = stringValue(item.message);
-    if (id !== undefined && name !== undefined && message !== undefined) failures.push({ id, name, message });
-  }
-  return { default: { provider, model }, groups, failures };
-}
-
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message !== "") return error.message;
   return String(error);
 }
 
-function websocketUrl(baseUrl: string): string {
-  const url = new URL("api/remote.mux", baseUrl);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.search = "";
-  url.hash = "";
-  return url.href;
-}
-
 export class DshClient {
-  private baseUrl = "";
-  private cookie = "";
   private sessions: SessionSummary[] = [];
   private currentSessionId: string | null = null;
   private readonly projection = new MessageProjection();
-  private followController: AbortController | undefined;
-  private socket: WebSocketConnection | undefined;
+  private readonly history = new Map<string, ChatMessage[]>();
   private closed = false;
-  private generation = 0;
-  private reconnectAttempt = 0;
+  private connected = false;
   private creatingSession: Promise<void> | undefined;
 
   constructor(private readonly config: DshConfig, private readonly events: DshEvents) {}
@@ -767,45 +655,48 @@ export class DshClient {
   }
 
   async connect(): Promise<void> {
-    this.events.onStatus("authenticating");
-    this.baseUrl = normalizeBaseUrl(this.config.baseUrl);
-    const tokenUrl = new URL(`?token=${encodeURIComponent(this.config.token)}`, this.baseUrl);
-    const response = await fetch(tokenUrl.href, {
-      method: "GET",
-      redirect: "manual",
-      headers: { accept: "text/html" },
+    this.events.onStatus("connecting");
+    await Backend.start(this.config.apiKey, this.config.model);
+    if (this.closed) return;
+    void Backend.onNotification((frame) => this.handleNotification(frame));
+    const value = await this.rpc("initialize", {
+      cwd: "",
+      provider: "deepseek-official",
+      model: this.config.model,
+      approvalRequests: false,
+      capabilities: { userQuestions: false },
     });
     if (this.closed) return;
-    if (response.status !== 303 && response.status !== 302) {
-      throw new Error(response.status === 401 ? "DSH token 无效或已过期" : `DSH 认证失败：HTTP ${response.status}`);
-    }
-    const setCookies = typeof response.headers.getSetCookie === "function"
-      ? response.headers.getSetCookie()
-      : [response.headers.get("set-cookie") ?? ""];
-    this.cookie = cookieFromSetCookie(setCookies);
-    await this.refreshSessions();
-    if (this.closed) return;
+    if (!isRecord(value) || !isRecord(value.serverInfo)) throw new Error("DSH 初始化响应无效");
+    this.connected = true;
     this.events.onStatus("connected");
-    const first = this.sessions[0];
-    if (first !== undefined) await this.openSession(first.sessionId);
-    else await this.newSession();
+    this.events.onError(null);
+    if (this.sessions.length === 0) await this.newSession();
+    else await this.openSession(this.sessions[0].sessionId);
+  }
+
+  restoreSessions(sessions: readonly SessionSummary[]): void {
+    if (this.sessions.length === 0 && sessions.length > 0) this.sessions = [...sessions];
+    this.events.onSessions(this.sessions);
   }
 
   async refreshSessions(): Promise<void> {
-    const value = await this.rpc("list", {});
-    this.sessions = parseSessions(value);
     this.events.onSessions(this.sessions);
-    if (this.currentSessionId !== null) {
-      const current = this.sessions.find((session) => session.sessionId === this.currentSessionId);
-      if (current !== undefined) {
-        this.projection.setRunning(current.running);
-        this.emitMessages();
-      }
-    }
   }
 
   async modelCatalog(): Promise<ModelCatalog> {
-    return parseModelCatalog(await this.rpc("modelCatalog", {}));
+    return {
+      default: { provider: "deepseek-official", model: this.config.model },
+      groups: [{
+        id: "deepseek",
+        name: "DeepSeek",
+        models: [
+          { id: "deepseek-chat", name: "DeepSeek Chat" },
+          { id: "deepseek-reasoner", name: "DeepSeek Reasoner" },
+        ],
+      }],
+      failures: [],
+    };
   }
 
   newSession(): Promise<void> {
@@ -820,50 +711,59 @@ export class DshClient {
   }
 
   private async createSession(): Promise<void> {
-    const generation = this.generation;
-    const value = await this.rpc("create", {});
-    if (this.closed || generation !== this.generation) return;
-    if (!isRecord(value) || typeof value.sessionId !== "string" || value.sessionId === "") {
-      throw new Error("DSH 创建会话失败");
+    if (this.currentSessionId !== null) {
+      this.history.set(this.currentSessionId, this.projection.snapshot());
     }
-    await this.refreshSessions();
-    if (this.closed || generation !== this.generation) return;
-    await this.openSession(value.sessionId);
+    const sessionId = `session-${randomUUID()}`;
+    this.sessions = [{
+      sessionId,
+      updatedAt: Date.now(),
+      running: false,
+      blank: true,
+    }, ...this.sessions];
+    this.currentSessionId = sessionId;
+    this.projection.clear();
+    this.events.onCurrentSession(sessionId);
+    this.events.onSessions(this.sessions);
+    this.emitMessages();
   }
 
   async openSession(sessionId: string): Promise<void> {
-    const generation = ++this.generation;
-    this.stopFollow();
-    this.projection.clear();
+    if (this.currentSessionId === sessionId) return;
+    if (this.currentSessionId !== null) {
+      this.history.set(this.currentSessionId, this.projection.snapshot());
+    }
     this.currentSessionId = sessionId;
-    const summary = this.sessions.find((session) => session.sessionId === sessionId);
-    this.projection.setRunning(summary?.running ?? false);
+    this.projection.clear();
+    const restored = this.history.get(sessionId);
+    if (restored !== undefined) this.projection.restore(restored);
     this.events.onCurrentSession(sessionId);
     this.emitMessages();
-    this.reconnectAttempt = 0;
-    this.events.onStatus("connecting");
-    void this.startFollow(generation, sessionId);
+    const summary = this.sessions.find((session) => session.sessionId === sessionId);
+    if (summary?.blank === false) {
+      try {
+        await this.rpc("session/resume", { sessionId });
+      } catch {
+        // A local summary can outlive a cleared DSH home; the next prompt recreates it.
+      }
+    }
   }
 
   async send(text: string): Promise<void> {
     const trimmed = text.trim();
     const sessionId = this.currentSessionId;
-    const generation = this.generation;
     if (trimmed === "" || sessionId === null) return;
     const requestId = randomUUID();
     this.projection.addOptimistic(trimmed, requestId);
     this.emitMessages();
     try {
-      await this.rpc("prompt", {
-        requestId,
+      await this.rpc("session/prompt", {
         sessionId,
-        mode: "queue",
-        content: [{ type: "text", text: trimmed }],
+        contentBlocks: [{ type: "text", text: trimmed }],
       });
-      if (!this.isCurrent(generation, sessionId)) return;
       this.projection.settleOptimistic(requestId);
+      this.updateSummary(sessionId, { blank: false, updatedAt: Date.now() });
     } catch (error) {
-      if (!this.isCurrent(generation, sessionId)) return;
       this.projection.settleOptimistic(requestId, errorMessage(error));
       this.events.onError(errorMessage(error));
     }
@@ -871,17 +771,9 @@ export class DshClient {
   }
 
   async cancel(): Promise<void> {
-    const sessionId = this.currentSessionId;
-    const generation = this.generation;
-    if (sessionId === null) return;
-    try {
-      await this.rpc("cancel", { sessionId });
-      if (!this.isCurrent(generation, sessionId)) return;
-      this.projection.cancelStreaming();
-      this.emitMessages();
-    } catch (error) {
-      if (this.isCurrent(generation, sessionId)) this.events.onError(errorMessage(error));
-    }
+    this.projection.cancelStreaming();
+    this.projection.setRunning(false);
+    this.emitMessages();
   }
 
   async retry(assistantId: string): Promise<void> {
@@ -899,136 +791,57 @@ export class DshClient {
 
   disconnect(): void {
     this.closed = true;
-    this.generation++;
-    this.stopFollow();
+    this.connected = false;
     this.events.onStatus("offline");
   }
 
   private async rpc(method: string, payload: unknown): Promise<unknown> {
-    if (this.cookie === "") throw new Error("尚未连接 DSH");
-    const endpoint = method.startsWith("session/") ? method : `session/${method}`;
-    const rpcId = randomUUID();
-    const response = await fetch(new URL(`api/${endpoint}`, this.baseUrl), {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        cookie: this.cookie,
-      },
-      body: JSON.stringify({ type: "client-request", rpcId, method: endpoint, payload }),
-    });
-    const body = await response.text();
-    let decoded: unknown;
+    if (!this.connected && method !== "initialize") throw new Error("尚未启动内置 DSH");
+    const raw = await Backend.request(method, JSON.stringify(payload));
     try {
-      decoded = JSON.parse(body);
+      return JSON.parse(raw) as unknown;
     } catch {
-      throw new Error(`DSH ${endpoint} 返回了非 JSON 响应：HTTP ${response.status}`);
+      throw new Error("内置 DSH 返回了无效 JSON");
     }
-    const result = parseRpcResponse(decoded, rpcId);
-    if (!result.ok) throw new DshRpcError(result.error.code, result.error.message, result.error.details);
-    return result.value;
   }
 
-  private isCurrent(generation: number, sessionId: string): boolean {
-    return !this.closed && generation === this.generation && sessionId === this.currentSessionId;
-  }
-
-  private async startFollow(generation: number, sessionId: string): Promise<void> {
-    if (!this.isCurrent(generation, sessionId)) return;
-    const controller = new AbortController();
-    this.followController = controller;
+  private handleNotification(raw: string): void {
+    if (this.closed) return;
+    let frame: unknown;
     try {
-      await this.followOnce(generation, sessionId, controller.signal);
-      this.reconnectAttempt = 0;
-      if (this.isCurrent(generation, sessionId) && !controller.signal.aborted) this.events.onStatus("offline");
-    } catch (error) {
-      if (controller.signal.aborted || !this.isCurrent(generation, sessionId)) return;
-      this.reconnectAttempt++;
-      if (this.reconnectAttempt > 5) {
-        this.events.onStatus("error");
-        this.events.onError(errorMessage(error));
-        return;
-      }
-      this.events.onStatus("reconnecting");
-      this.events.onError(errorMessage(error));
-      const delay = Math.min(5000, 400 * 2 ** (this.reconnectAttempt - 1));
-      await new Promise<void>((resolve) => setTimeout(resolve, delay));
-      if (!controller.signal.aborted && this.isCurrent(generation, sessionId)) {
-        await this.startFollow(generation, sessionId);
-      }
-    }
-  }
-
-  private async followOnce(generation: number, sessionId: string, signal: AbortSignal): Promise<void> {
-    const socket = await connect(websocketUrl(this.baseUrl), { headers: { Cookie: this.cookie } });
-    if (signal.aborted || !this.isCurrent(generation, sessionId)) {
-      await socket.close().catch(() => undefined);
+      frame = JSON.parse(raw);
+    } catch {
       return;
     }
-    this.socket = socket;
-    const streamId = randomUUID();
-    try {
-      await socket.write(JSON.stringify({
-        type: "open",
-        streamId,
-        endpoint: "session/follow",
-        payload: {
-          address: { kind: "session", sessionId },
-          activate: true,
-          assistantStream: true,
-          maxMessages: 80,
-        },
-      }));
-      this.events.onStatus("connected");
-      this.events.onError(null);
-      while (!signal.aborted && this.isCurrent(generation, sessionId)) {
-        const raw = await socket.read();
-        if (raw === null) return;
-        if (signal.aborted || !this.isCurrent(generation, sessionId)) return;
-        const frame: unknown = JSON.parse(String(raw));
-        if (!isRecord(frame) || frame.streamId !== streamId) continue;
-        if (frame.type === "item") {
-          this.handleFollowFrame(frame.value);
-        } else if (frame.type === "error") {
-          const failure = isRecord(frame.error) ? frame.error : undefined;
-          throw new DshRpcError(
-            stringValue(failure?.code) ?? "gateway/stream-error",
-            stringValue(failure?.message) ?? "DSH 流式连接失败",
-            failure?.details,
-          );
-        } else if (frame.type === "end") {
-          return;
-        }
+    if (!isRecord(frame)) return;
+    const method = stringValue(frame.method);
+    const params = isRecord(frame.params) ? frame.params : undefined;
+    if (method === "sidekick/error") {
+      this.events.onError(stringValue(params?.message) ?? "内置 DSH 启动失败");
+      return;
+    }
+    if (params === undefined) return;
+    const sessionId = stringValue(params.sessionId);
+    if (method === "session/status" && sessionId !== undefined) {
+      const running = params.status === "running";
+      this.updateSummary(sessionId, { running, updatedAt: Date.now() });
+      if (sessionId === this.currentSessionId) {
+        this.projection.setRunning(running);
+        this.emitMessages();
       }
-    } finally {
-      if (this.socket === socket) this.socket = undefined;
-      if (!signal.aborted) await socket.close().catch(() => undefined);
-    }
-  }
-
-  private handleFollowFrame(value: unknown): void {
-    if (!isRecord(value)) return;
-    const type = stringValue(value.type);
-    if (type === "snapshot") {
-      this.projection.replaceHistory(arrayValue(value.records));
-      this.projection.applyBaseline(value.assistantStream);
-      this.emitMessages();
       return;
     }
-    if (type === "assistant-stream") {
-      this.projection.applyAssistantFrame(value.frame);
-      this.emitMessages();
-      return;
-    }
-    this.projection.applyRecord(value);
+    if (method !== "session.event" || sessionId === undefined) return;
+    this.updateSummary(sessionId, { updatedAt: Date.now() });
+    if (sessionId !== this.currentSessionId) return;
+    this.projection.applyRecord({ type: "event", event: params.event });
     this.emitMessages();
   }
 
-  private stopFollow(): void {
-    this.followController?.abort();
-    this.followController = undefined;
-    const socket = this.socket;
-    this.socket = undefined;
-    if (socket !== undefined) void socket.close().catch(() => undefined);
+  private updateSummary(sessionId: string, patch: Partial<SessionSummary>): void {
+    this.sessions = this.sessions.map((session) =>
+      session.sessionId === sessionId ? { ...session, ...patch } : session);
+    this.events.onSessions(this.sessions);
   }
 
   private emitMessages(): void {

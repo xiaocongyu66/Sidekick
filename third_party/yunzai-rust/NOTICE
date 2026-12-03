@@ -1,0 +1,10 @@
+Vendored from https://github.com/xiaocongyu66/yunzai-rust (main, fetched 2026-12-03).
+
+Included resources:
+- libnode/: Node.js embedded shared-library build scripts, patches, and Apache-2.0 license.
+- bridge/: Rust NAPI bridge source, licensed under GPL-3.0 as part of yunzai-rust.
+- binaries.yml: original GitHub Actions workflow, licensed under GPL-3.0 as part of yunzai-rust.
+- LICENSE: GNU General Public License version 3.
+
+The original libnode/README.md attributes the build scaffolding to
+https://github.com/alshdavid-labs/libnode-prebuilt under Apache-2.0.

@@ -1,4 +1,5 @@
 import { setColorScheme, signal, Storage } from "nsh";
+import { Backend } from "sidekick/native";
 import {
   DshClient,
   type ChatMessage,
@@ -9,6 +10,7 @@ import {
 } from "./dsh";
 
 const CONFIG_KEY = "sidekick.dsh.config.v1";
+const SESSIONS_KEY = "sidekick.dsh.sessions.v1";
 const APPEARANCE_KEY = "sidekick.appearance.v1";
 
 export type Appearance = "system" | "light" | "dark";
@@ -48,13 +50,13 @@ export function connectionTone(): "up" | "warn" | "down" | "faint" {
 
 export function connectionLabel(): string {
   switch (status()) {
-    case "connected": return "已连接";
-    case "authenticating": return "认证中";
-    case "connecting": return "连接中";
-    case "reconnecting": return "重连中";
-    case "error": return "连接失败";
-    case "offline": return "已断开";
-    default: return "未连接";
+    case "connected": return "内置 DSH 已就绪";
+    case "authenticating": return "正在校验 API Key";
+    case "connecting": return "正在启动内置 DSH";
+    case "reconnecting": return "正在重连";
+    case "error": return "启动失败";
+    case "offline": return "已停止";
+    default: return "未启动";
   }
 }
 
@@ -75,10 +77,34 @@ function parseConfig(value: string | null): DshConfig | null {
     const decoded: unknown = JSON.parse(value);
     if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) return null;
     const record = decoded as Record<string, unknown>;
-    if (typeof record.baseUrl !== "string" || typeof record.token !== "string" || record.token === "") return null;
-    return { baseUrl: record.baseUrl, token: record.token };
+    if (typeof record.apiKey !== "string" || record.apiKey.trim() === "") return null;
+    const model = typeof record.model === "string" && record.model.trim() !== "" ? record.model : "deepseek-chat";
+    return { apiKey: record.apiKey.trim(), model };
   } catch {
     return null;
+  }
+}
+
+function parseSessions(value: string | null): SessionSummary[] {
+  if (value === null) return [];
+  try {
+    const decoded: unknown = JSON.parse(value);
+    if (!Array.isArray(decoded)) return [];
+    const parsed: SessionSummary[] = [];
+    for (const item of decoded) {
+      if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.sessionId !== "string" || typeof record.updatedAt !== "number") continue;
+      parsed.push({
+        sessionId: record.sessionId,
+        updatedAt: record.updatedAt,
+        running: false,
+        blank: record.blank === true,
+      });
+    }
+    return parsed;
+  } catch {
+    return [];
   }
 }
 
@@ -89,8 +115,9 @@ function parseAppearance(value: string | null): Appearance {
 export function initialize(): Promise<void> {
   if (initialization !== undefined) return initialization;
   initialization = (async () => {
-    const [storedConfig, storedAppearance] = await Promise.all([
+    const [storedConfig, storedSessions, storedAppearance] = await Promise.all([
       Storage.getItem(CONFIG_KEY),
+      Storage.getItem(SESSIONS_KEY),
       Storage.getItem(APPEARANCE_KEY),
     ]);
     const nextAppearance = parseAppearance(storedAppearance);
@@ -98,6 +125,7 @@ export function initialize(): Promise<void> {
     setColorScheme(nextAppearance);
     const nextConfig = parseConfig(storedConfig);
     config.set(nextConfig);
+    sessions.set(parseSessions(storedSessions));
     ready.set(true);
     if (nextConfig !== null) await connect(nextConfig, false);
   })();
@@ -105,6 +133,12 @@ export function initialize(): Promise<void> {
 }
 
 export async function connect(next: DshConfig, persist = true): Promise<void> {
+  if (client !== undefined && status() === "connected") {
+    config.set(next);
+    if (persist) await Storage.setItem(CONFIG_KEY, JSON.stringify(next)).catch(() => undefined);
+    error.set("配置已保存，重启应用后生效");
+    return;
+  }
   const generation = ++connectionGeneration;
   client?.disconnect();
   client = undefined;
@@ -112,19 +146,23 @@ export async function connect(next: DshConfig, persist = true): Promise<void> {
   catalog.set(null);
   running.set(false);
   messages.set([]);
-  sessions.set([]);
   currentSessionId.set(null);
-  status.set("authenticating");
+  status.set("connecting");
 
   const nextClient = new DshClient(next, {
     onStatus: (value) => { if (generation === connectionGeneration) status.set(value); },
     onRunning: (value) => { if (generation === connectionGeneration) running.set(value); },
     onMessages: (value) => { if (generation === connectionGeneration) messages.set([...value]); },
-    onSessions: (value) => { if (generation === connectionGeneration) sessions.set([...value]); },
+    onSessions: (value) => {
+      if (generation !== connectionGeneration) return;
+      sessions.set([...value]);
+      void Storage.setItem(SESSIONS_KEY, JSON.stringify(value)).catch(() => undefined);
+    },
     onCurrentSession: (value) => { if (generation === connectionGeneration) currentSessionId.set(value); },
     onError: (value) => { if (generation === connectionGeneration) error.set(value); },
   });
   client = nextClient;
+  nextClient.restoreSessions(sessions());
   try {
     await nextClient.connect();
     if (generation !== connectionGeneration) {
@@ -136,7 +174,7 @@ export async function connect(next: DshConfig, persist = true): Promise<void> {
       try {
         await Storage.setItem(CONFIG_KEY, JSON.stringify(next));
       } catch {
-        error.set("已连接 DSH，但无法保存本机配置");
+        error.set("内置 DSH 已启动，但无法保存本机配置");
       }
     }
     void nextClient.modelCatalog().then(
@@ -212,15 +250,16 @@ export function disconnect(): void {
 
 export async function forgetConfig(): Promise<void> {
   disconnect();
+  void Backend.stop();
   config.set(null);
   status.set("idle");
   error.set(null);
   sessions.set([]);
   catalog.set(null);
   try {
-    await Storage.removeItem(CONFIG_KEY);
+    await Promise.all([Storage.removeItem(CONFIG_KEY), Storage.removeItem(SESSIONS_KEY)]);
   } catch {
-    error.set("无法清除本机 Token，请重试");
+    error.set("无法清除本机配置，请重试");
   }
 }
 

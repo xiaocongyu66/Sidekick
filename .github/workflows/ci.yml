@@ -40,13 +40,28 @@ jobs:
         with:
           node-version: '24.22.3'
 
+      - name: Prepare DSH Android runtime sources
+        run: |
+          git -C deepseek-harness apply ../patches/dsh-android.patch
+          cp -a dsh-android/apps/android-runtime deepseek-harness/apps/
+          cp -a dsh-android/packages/bundle/android-chat deepseek-harness/packages/bundle/
+
       - name: Install dependencies
         working-directory: deepseek-harness
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
 
       - name: Build DSH
         working-directory: deepseek-harness
         run: pnpm run build
+
+      - name: Deploy embedded DSH runtime
+        working-directory: deepseek-harness
+        run: |
+          rm -rf "$RUNNER_TEMP/sidekick-dsh"
+          pnpm --filter @sidekick/android-runtime deploy --prod --no-optional "$RUNNER_TEMP/sidekick-dsh"
+          tar --dereference -C "$RUNNER_TEMP/sidekick-dsh" -czf "$RUNNER_TEMP/dsh-android-runtime.tar.gz" .
+          cp pnpm-lock.yaml "$RUNNER_TEMP/pnpm-lock.yaml"
+          du -sh "$RUNNER_TEMP/sidekick-dsh"
 
       - name: Upload Web build
         uses: actions/upload-artifact@v4
@@ -55,9 +70,62 @@ jobs:
           path: deepseek-harness/apps/web/dist
           if-no-files-found: error
 
-  apk:
+      - name: Upload embedded DSH runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-android-runtime
+          path: ${{ runner.temp }}/dsh-android-runtime.tar.gz
+          if-no-files-found: error
+
+      - name: Upload resolved lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-lockfile
+          path: ${{ runner.temp }}/pnpm-lock.yaml
+          if-no-files-found: error
+
+  libnode:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Android NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "ndk;27.2.12479018"
+
+      - name: Build libnode for Android arm64
+        env:
+          ANDROID_API: "21"
+          NODEJS_GIT: https://github.com/nodejs/node
+          NODEJS_BRANCH: v24.22.3
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          bash third_party/yunzai-rust/libnode/scripts/build-android-arm64.bash
+
+      - name: Verify 16 KB alignment
+        run: |
+          LIB=third_party/yunzai-rust/libnode/release/libnode-android-arm64/libnode.so
+          test -s "$LIB"
+          readelf -lW "$LIB" | grep 'LOAD' | grep -q '0x4000'
+          file "$LIB"
+
+      - name: Upload libnode
+        uses: actions/upload-artifact@v4
+        with:
+          name: libnode-android-arm64
+          path: third_party/yunzai-rust/libnode/release/libnode-android-arm64/libnode.so
+          if-no-files-found: error
+
+  apk:
+    needs: [build, libnode]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
@@ -71,38 +139,82 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android platform and build tools
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Android platform, build tools, and NDK
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null
-          "$sdkmanager" "platforms;android-35" "build-tools;35.0.1"
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.1" "ndk;27.2.12479018"
 
-      - name: Install NSH CLI and Android runtime
+      - name: Download libnode
+        uses: actions/download-artifact@v4
+        with:
+          name: libnode-android-arm64
+          path: ${{ runner.temp }}/libnode
+
+      - name: Download embedded DSH runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: dsh-android-runtime
+          path: ${{ runner.temp }}/dsh-runtime
+
+      - name: Prepare embedded runtime assets
         run: |
-          archive=nsh-linux-x86_64.tar.gz
-          curl -fsSL "https://github.com/longbridge/nsh/releases/download/v0.6.1/$archive" -o "/tmp/$archive"
-          curl -fsSL "https://github.com/longbridge/nsh/releases/download/v0.6.1/$archive.sha256" -o "/tmp/$archive.sha256"
-          (cd /tmp && sha256sum -c "$archive.sha256")
-          mkdir -p /tmp/nsh-dist
-          tar -xzf "/tmp/$archive" -C /tmp/nsh-dist
-          /tmp/nsh-dist/nsh/bin/nsh --version
-          /tmp/nsh-dist/nsh/bin/nsh component add android
+          mkdir -p nsh-app/native/assets
+          cp "$RUNNER_TEMP/dsh-runtime/dsh-android-runtime.tar.gz" nsh-app/native/assets/dsh-runtime.tar.gz
+          git rev-parse HEAD > nsh-app/native/assets/dsh-runtime-version.txt
+          ls -lh nsh-app/native/assets
+
+      - name: Checkout patched NSH source
+        run: |
+          rm -rf nsh-src
+          git clone --depth=1 --branch v0.6.1 'https://ghfast.top/https://github.com/longbridge/nsh.git' nsh-src
+          git -C nsh-src apply ../patches/nsh-android-context.patch
+
+      - name: Build NSH CLI
+        working-directory: nsh-src
+        run: cargo build --release -p nsh-cli
+
+      - name: Install NSH Android runtime
+        run: |
+          NSH="$GITHUB_WORKSPACE/nsh-src/target/release/nsh"
+          "$NSH" --version
+          "$NSH" component add android
 
       - name: Check NSH app
         working-directory: nsh-app
-        run: /tmp/nsh-dist/nsh/bin/nsh check
+        run: ../nsh-src/target/release/nsh check
 
       - name: Test NSH app
         working-directory: nsh-app
-        run: /tmp/nsh-dist/nsh/bin/nsh test
+        run: ../nsh-src/target/release/nsh test
 
       - name: Package Android APK
         working-directory: nsh-app
-        run: /tmp/nsh-dist/nsh/bin/nsh package --target android --abi arm64-v8a
+        run: ../nsh-src/target/release/nsh package --target android --abi arm64-v8a
+
+      - name: Embed libnode and re-sign APK
+        run: |
+          APK=$(find nsh-app/.nsh/out -maxdepth 1 -name '*.apk' | head -n 1)
+          test -n "$APK"
+          mkdir -p "$RUNNER_TEMP/apk-inject/lib/arm64-v8a"
+          cp "$RUNNER_TEMP/libnode/libnode.so" "$RUNNER_TEMP/apk-inject/lib/arm64-v8a/libnode.so"
+          (cd "$RUNNER_TEMP/apk-inject" && zip -q -0 "$GITHUB_WORKSPACE/$APK" lib/arm64-v8a/libnode.so)
+          "$ANDROID_HOME/build-tools/35.0.1/zipalign" -P 16 4 "$GITHUB_WORKSPACE/$APK" "$RUNNER_TEMP/Sidekick-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" sign \
+            --ks "$HOME/.android/debug.keystore" \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out "$RUNNER_TEMP/Sidekick.apk" \
+            "$RUNNER_TEMP/Sidekick-aligned.apk"
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/Sidekick.apk"
+          cp "$RUNNER_TEMP/Sidekick.apk" nsh-app/.nsh/out/Sidekick.apk
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: sidekick-apk
-          path: nsh-app/.nsh/out/*.apk
+          path: nsh-app/.nsh/out/Sidekick.apk
           if-no-files-found: error

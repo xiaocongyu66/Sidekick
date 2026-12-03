@@ -1,42 +1,9 @@
 import { expect, test } from "nsh/test";
 import {
-  cookieFromSetCookie,
-  normalizeBaseUrl,
-  parseRpcResponse,
   projectAssistantStreamFrames,
   projectSessionRecords,
   projectSessionRunning,
 } from "./dsh";
-
-test("normalizes a DSH base URL and strips credentials from the URL", () => {
-  expect(normalizeBaseUrl("192.168.1.10:3080")).toBe("http://192.168.1.10:3080/");
-  expect(normalizeBaseUrl("https://dsh.example.test/mount?token=secret#fragment")).toBe("https://dsh.example.test/mount/");
-});
-
-test("selects the non-empty DSH authentication cookie", () => {
-  expect(cookieFromSetCookie([
-    "dsh-auth-old=; Max-Age=0; Path=/",
-    "other=value; Path=/",
-    "dsh-auth-current=signed-value; Max-Age=86400; Path=/; HttpOnly",
-  ])).toBe("dsh-auth-current=signed-value");
-});
-
-test("validates RPC correlation and preserves remote failures", () => {
-  expect(parseRpcResponse({
-    type: "server-response",
-    rpcId: "rpc-1",
-    result: { ok: true, value: { sessionId: "session-1" } },
-  }, "rpc-1")).toEqual({ ok: true, value: { sessionId: "session-1" } });
-
-  expect(parseRpcResponse({
-    type: "server-response",
-    rpcId: "rpc-2",
-    result: { ok: false, error: { code: "session/not-found", message: "missing", details: {} } },
-  }, "rpc-2")).toEqual({
-    ok: false,
-    error: { code: "session/not-found", message: "missing", details: {} },
-  });
-});
 
 test("projects durable user and assistant events into native chat messages", () => {
   const messages = projectSessionRecords([

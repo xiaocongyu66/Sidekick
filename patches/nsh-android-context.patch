@@ -1,0 +1,78 @@
+--- a/crates/nsh-platform-android/src/lib.rs
++++ b/crates/nsh-platform-android/src/lib.rs
+@@ -38,6 +38,10 @@
+ use std::ffi::c_void;
+ 
+ pub use host::{run_root, set_runtime};
++#[cfg(target_os = "android")]
++mod android_ext;
++#[cfg(target_os = "android")]
++pub use android_ext::{files_dir, native_library_dir, read_asset};
+ /// What [`ui_sets!`] gives.
+ pub use nsh_core::element::Registry;
+ /// What [`root!`] gives.
+--- /dev/null
++++ b/crates/nsh-platform-android/src/android_ext.rs
+@@ -0,0 +1,62 @@
++//! Android host access for embedded runtimes.
++
++use std::path::PathBuf;
++
++use jni::{
++    JNIEnv,
++    objects::{JByteArray, JObject, JString, JValue},
++    signature::ReturnType,
++};
++
++fn with_context<T>(f: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> Option<T>) -> Option<T> {
++    let java = crate::java::java();
++    let mut env = java.vm.attach_current_thread().ok()?;
++    let context = env
++        .call_method(java.view.as_obj(), "getContext", "()Landroid/content/Context;", &[])
++        .ok()?
++        .l()?;
++    f(&mut env, &context)
++}
++
++pub fn files_dir() -> Option<PathBuf> {
++    with_context(|env, context| {
++        let file = env.call_method(context, "getFilesDir", "()Ljava/io/File;", &[]).ok()?.l()?;
++        let path = env.call_method(&file, "getAbsolutePath", "()Ljava/lang/String;", &[]).ok()?.l()?;
++        let path = JString::from(path);
++        let path: String = env.get_string(&path).ok()?.into();
++        Some(PathBuf::from(path))
++    })
++}
++
++pub fn native_library_dir() -> Option<PathBuf> {
++    with_context(|env, context| {
++        let info = env
++            .call_method(context, "getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;", &[])
++            .ok()?
++            .l()?;
++        let path = env.get_field(&info, "nativeLibraryDir", "Ljava/lang/String;").ok()?.l()?;
++        let path = JString::from(path);
++        let path: String = env.get_string(&path).ok()?.into();
++        Some(PathBuf::from(path))
++    })
++}
++
++pub fn read_asset(path: &str) -> Option<Vec<u8>> {
++    let java = crate::java::java();
++    let mut env = java.vm.attach_current_thread().ok()?;
++    let path = env.new_string(path).ok()?;
++    let array = unsafe {
++        env.call_method_unchecked(
++            java.view.as_obj(),
++            java.view_read_asset,
++            ReturnType::Array,
++            &[JValue::Object(&path).as_jni()],
++        )
++    }
++    .ok()?
++    .l()?;
++    if array.is_null() {
++        return None;
++    }
++    env.convert_byte_array(JByteArray::from(array)).ok()
++}

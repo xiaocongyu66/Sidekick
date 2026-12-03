@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+NODEJS_GIT=${NODEJS_GIT:-https://github.com/nodejs/node}
+NODEJS_BRANCH=${NODEJS_BRANCH:-v24.22.3}
+ANDROID_NDK_HOME=${ANDROID_NDK_HOME:?ANDROID_NDK_HOME is required}
+ANDROID_API=${ANDROID_API:-21}
+
+TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+TARGET=aarch64-linux-android$ANDROID_API
+
+export CC="$TOOLCHAIN/$TARGET-clang"
+export CXX="$TOOLCHAIN/$TARGET-clang++"
+export AR="$TOOLCHAIN/llvm-ar"
+export RANLIB="$TOOLCHAIN/llvm-ranlib"
+export STRIP="$TOOLCHAIN/llvm-strip"
+export LD="$TOOLCHAIN/ld.lld"
+export CC_host="$TOOLCHAIN/clang"
+export CXX_host="$TOOLCHAIN/clang++"
+export LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+
+BUILD_DIR="$ROOT_DIR/.build-android-arm64"
+NODE_DIR="$BUILD_DIR/node"
+OUT_DIR="$ROOT_DIR/release/libnode-android-arm64"
+
+rm -rf "$BUILD_DIR"
+mkdir -p "$BUILD_DIR" "$OUT_DIR"
+
+git clone --depth=1 --branch "$NODEJS_BRANCH" "$NODEJS_GIT" "$NODE_DIR"
+
+cd "$NODE_DIR"
+./configure \
+  --shared \
+  --cross-compiling \
+  --dest-os=android \
+  --dest-cpu=arm64 \
+  --without-intl \
+  --without-inspector \
+  --without-node-snapshot \
+  --without-node-code-cache \
+  --without-npm \
+  --without-corepack \
+  --openssl-no-asm
+
+make -j2
+
+cp out/Release/libnode.so "$OUT_DIR/libnode.so"
+"$STRIP" --strip-unneeded "$OUT_DIR/libnode.so"
+
+printf 'Built %s\n' "$OUT_DIR/libnode.so"

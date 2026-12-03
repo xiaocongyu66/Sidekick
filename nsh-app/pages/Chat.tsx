@@ -18,7 +18,6 @@ import {
 import { Input } from "nsh/base";
 import type { ChatMessage } from "../dsh";
 import {
-  cancel,
   connectionLabel,
   connectionTone,
   getCatalog,
@@ -68,10 +67,6 @@ export function ChatPage(props: {
     requestAnimationFrame(() => scrollToEnd(true));
   };
 
-  const stop = () => {
-    void cancel();
-  };
-
   const copy = (message: Extract<ChatMessage, { kind: "assistant" }>) => {
     Clipboard.writeText(message.text);
     copiedId.set(message.id);
@@ -114,7 +109,7 @@ export function ChatPage(props: {
         </View>
         <Text style={{ fontSize: 23, fontWeight: "700", color: colors.foreground }}>今天想聊什么？</Text>
         <Text style={{ fontSize: 14, lineHeight: 21, color: colors.mutedForeground, textAlign: "center" }}>
-          消息会发送到已连接的 DSH。模型、工具和 API 配置都由 DSH 管理。
+          消息由 APK 内的 DSH 处理。模型与 API Key 可在设置中修改。
         </Text>
       </View>
       <View style={{ gap: 8 }}>
@@ -145,7 +140,7 @@ export function ChatPage(props: {
             </View>
           </View>
           <IconButton label="新对话" glyph="＋" onPress={props.onNewChat} />
-          <IconButton label="连接设置" glyph="⋯" onPress={props.onSettings} />
+          <IconButton label="模型设置" glyph="⋯" onPress={props.onSettings} />
         </View>
       </View>
 
@@ -210,7 +205,7 @@ export function ChatPage(props: {
             onChange={({ value }) => draft.set(value)}
             multiline
             submitBehavior="newline"
-            placeholder="发送消息给 DSH"
+            placeholder="发送消息给内置 DSH"
             accessibilityLabel="消息输入框"
             onContentSizeChange={({ size }) => inputHeight.set(Math.min(104, Math.max(22, size.height)))}
             style={{
@@ -236,7 +231,7 @@ export function ChatPage(props: {
                 <IconButton label="发送消息" glyph="↑" onPress={send} color={colors.primaryForeground} style={{ backgroundColor: colors.primary, borderRadius: 22 }} />
               </View>
             }>
-              <IconButton label="停止生成" glyph="■" onPress={stop} style={{ backgroundColor: colors.raised, borderRadius: 22 }} />
+              <Text style={{ fontSize: 12, color: colors.mutedForeground, paddingHorizontal: 8 }}>生成中…</Text>
             </If>
           </View>
         </View>

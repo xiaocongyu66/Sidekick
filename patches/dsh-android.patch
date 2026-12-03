@@ -1,0 +1,20 @@
+--- a/packages/session/session-persistence-jsonl/src/lease.ts
++++ b/packages/session/session-persistence-jsonl/src/lease.ts
+@@ -31,11 +31,16 @@
+ import { mkdir, open, stat } from 'node:fs/promises'
+ import type { FileHandle } from 'node:fs/promises'
+ import { join } from 'node:path'
+-import { tryLockExclusive } from '@deepseek-ai/node-addon-system/flock'
+ import { SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
+ import type { SessionId } from '@deepseek-ai/dsh-session'
+ import { acquireLockHandleWin32, releaseLockHandleWin32 } from './win32.ts'
+ 
++async function tryLockExclusive(fd: number): Promise<void> {
++  if (process.platform === 'android') return
++  const native = await import('@deepseek-ai/node-addon-system/flock')
++  await native.tryLockExclusive(fd)
++}
++
+ /** Base name of the kernel lock file inside a session's directory. */
+ export const LEASE_FILENAME = 'session.lock'
+ 

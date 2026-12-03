@@ -4,3 +4,8 @@
 .nsh/
 nsh-src/
 .artifacts/
+nsh-app/native/assets/dsh-runtime.tar.gz
+nsh-app/native/assets/dsh-runtime-version.txt
+third_party/yunzai-rust/libnode/.build-*/
+third_party/yunzai-rust/libnode/release/
+third_party/yunzai-rust/libnode/node/

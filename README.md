@@ -1,44 +1,42 @@
 # Sidekick — 暖灯
 
-「暖灯」已迁移到 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）：前端、Agent 后端、Provider/API Key 管理与插件运行时统一由 DSH 提供。原 Rust/nsh/harn 实现已移除。
+Sidekick 是连接 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的手机聊天客户端：
+
+- 前端使用 NSH TSX，渲染为 Android 原生 View，不使用 WebView。
+- 后端、Agent、模型 Provider、API Key、插件与工具运行时全部由 DSH 提供。
+- 旧的 Rust/harn/companion 实现已移除，不保留另一套后端。
+
+MD3 Expressive、液态玻璃和自定义背景图暂未开始，等待后续通知。
 
 ## 仓库结构
 
 ```text
-deepseek-harness/   DSH 源码子模块（前端 + 后端 + 插件系统）
+nsh-app/              NSH 原生聊天客户端（TSX）
+deepseek-harness/     DSH 源码子模块（前端 + 后端 + 插件系统）
+nsh-src/              本机 NSH 官方源码参考，不纳入主仓库
 ```
 
-MD3 Expressive、液态玻璃和自定义背景图暂未开始，等待后续通知。
+## 构建
 
-## 初始化
+所有构建都在 GitHub Actions 中执行，不在本地构建 APK 或 DSH Web。
 
-```bash
-git submodule update --init --recursive
-cd deepseek-harness
-corepack enable
-pnpm install
-```
+- `dsh-web`：DSH Web 前端产物。
+- `sidekick-apk`：NSH Android APK，`arm64-v8a`，API 26+，使用 debug 签名。
 
-DSH 要求 Node.js `^24.22.3 || >=26.13.1`，pnpm 版本由仓库 `packageManager` 固定为 `11.28.5`。
+工作流：`.github/workflows/ci.yml`。
 
-## 构建与运行
+## 连接 DSH
 
-```bash
-pnpm run build
-pnpm dsh web --no-open
-```
+启动 DSH Web 后，在 Sidekick 的连接页填写：
 
-开发模式（自动构建并监听 client bundle 变化）：
+- DSH 服务地址，例如 `http://192.168.1.10:3080/`。
+- DSH 启动 URL 中的 `token`。
 
-```bash
-pnpm run dev:web --no-open
-```
-
-默认 Web 地址为 `http://127.0.0.1:3080`。
+应用用 token 换取 DSH 浏览器会话 cookie，然后通过 HTTP RPC 与 `/api/remote.mux` WebSocket 创建、跟随和发送会话消息。Token 只保存在本机 NSH Storage 中。Android 包允许明文 HTTP，以便连接同一局域网内未配置 TLS 的 DSH 服务。
 
 ## 模型配置
 
-DSH 从环境变量或仓库根目录 `.env` 读取真实模型凭据：
+模型 Provider、API Key 与工具配置保留在 DSH 端。DSH 从环境变量或仓库根目录 `.env` 读取真实模型凭据：
 
 ```bash
 DEEPSEEK_API_KEY=sk-...

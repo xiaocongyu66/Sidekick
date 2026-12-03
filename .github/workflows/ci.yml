@@ -54,3 +54,55 @@ jobs:
           name: dsh-web
           path: deepseek-harness/apps/web/dist
           if-no-files-found: error
+
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android platform and build tools
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.1"
+
+      - name: Install NSH CLI and Android runtime
+        run: |
+          archive=nsh-linux-x86_64.tar.gz
+          curl -fsSL "https://github.com/longbridge/nsh/releases/download/v0.6.1/$archive" -o "/tmp/$archive"
+          curl -fsSL "https://github.com/longbridge/nsh/releases/download/v0.6.1/$archive.sha256" -o "/tmp/$archive.sha256"
+          (cd /tmp && sha256sum -c "$archive.sha256")
+          mkdir -p /tmp/nsh-dist
+          tar -xzf "/tmp/$archive" -C /tmp/nsh-dist
+          /tmp/nsh-dist/nsh/bin/nsh --version
+          /tmp/nsh-dist/nsh/bin/nsh component add android
+
+      - name: Check NSH app
+        working-directory: nsh-app
+        run: /tmp/nsh-dist/nsh/bin/nsh check
+
+      - name: Test NSH app
+        working-directory: nsh-app
+        run: /tmp/nsh-dist/nsh/bin/nsh test
+
+      - name: Package Android APK
+        working-directory: nsh-app
+        run: /tmp/nsh-dist/nsh/bin/nsh package --target android --abi arm64-v8a
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidekick-apk
+          path: nsh-app/.nsh/out/*.apk
+          if-no-files-found: error

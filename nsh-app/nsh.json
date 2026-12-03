@@ -1,0 +1,21 @@
+{
+  "name": "Sidekick",
+  "id": "com.sidekick.warmlight",
+  "version": "0.1.0",
+  "build": 1,
+  "icon": "icon.png",
+  "appearance": "system",
+  "window": {
+    "title": "Sidekick"
+  },
+  "android": {
+    "usesCleartextTraffic": true
+  },
+  "theme": "./theme.json",
+  "capabilities": {
+    "network": {
+      "hosts": ["*"]
+    },
+    "clipboard": true
+  }
+}

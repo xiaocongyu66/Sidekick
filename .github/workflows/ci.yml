@@ -44,7 +44,6 @@ jobs:
         run: |
           git -C deepseek-harness apply ../patches/dsh-android.patch
           cp -a dsh-android/apps/android-runtime deepseek-harness/apps/
-          cp -a dsh-android/packages/bundle/android-chat deepseek-harness/packages/bundle/
 
       - name: Install dependencies
         working-directory: deepseek-harness

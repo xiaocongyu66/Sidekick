@@ -19,6 +19,7 @@ export LD="$TOOLCHAIN/ld.lld"
 export CC_host="$TOOLCHAIN/clang"
 export CXX_host="$TOOLCHAIN/clang++"
 export LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+export GYP_DEFINES="target_arch=arm64 v8_target_arch=arm64 android_target_arch=arm64 host_os=linux OS=android android_ndk_path=$ANDROID_NDK_HOME"
 
 BUILD_DIR="$ROOT_DIR/.build-android-arm64"
 NODE_DIR="$BUILD_DIR/node"
@@ -30,6 +31,7 @@ mkdir -p "$BUILD_DIR" "$OUT_DIR"
 git clone --depth=1 --branch "$NODEJS_BRANCH" "$NODEJS_GIT" "$NODE_DIR"
 
 cd "$NODE_DIR"
+python3 android_configure.py patch
 ./configure \
   --shared \
   --cross-compiling \

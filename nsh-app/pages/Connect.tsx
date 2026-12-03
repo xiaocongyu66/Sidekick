@@ -19,7 +19,7 @@ export function ConnectionForm(props: {
   };
 
   const content = (
-    <View style={{ padding: 20, paddingTop: props.embedded ? 0 : safeAreaInsets().top + 28, paddingBottom: props.embedded ? 0 : safeAreaInsets().bottom + 28, gap: 18 }}>
+    <View style={{ padding: 20, paddingTop: props.embedded ? 0 : safeAreaInsets()().top + 28, paddingBottom: props.embedded ? 0 : safeAreaInsets()().bottom + 28, gap: 18 }}>
       <View style={{ alignItems: "center", gap: 12, paddingVertical: 12 }}>
         <View style={{
           width: 76,
@@ -59,7 +59,7 @@ export function ConnectionForm(props: {
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="next"
-            editable={!props.busy}
+            readonly={props.busy}
           />
         </View>
         <View style={{ gap: 8 }}>
@@ -74,7 +74,7 @@ export function ConnectionForm(props: {
             autoCorrect={false}
             returnKeyType="done"
             onSubmit={submit}
-            editable={!props.busy}
+            readonly={props.busy}
           />
           <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
             Token 只保存在本机 NSH Storage 中，用于换取 DSH 的浏览器会话 cookie。

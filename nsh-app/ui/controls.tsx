@@ -112,7 +112,7 @@ type FieldProps = Pick<InputProps,
   | "onSubmit"
   | "autoCapitalize"
   | "autoCorrect"
-  | "editable"
+  | "readonly"
   | "testID"
 >;
 
@@ -144,7 +144,7 @@ export function Field(props: FieldProps & { style?: ViewStyle }) {
         onSubmit={props.onSubmit}
         autoCapitalize={props.autoCapitalize}
         autoCorrect={props.autoCorrect}
-        editable={props.editable}
+        readonly={props.readonly}
         testID={props.testID}
         style={{
           color: colors.foreground,

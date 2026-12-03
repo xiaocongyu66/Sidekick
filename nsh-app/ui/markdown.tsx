@@ -67,40 +67,41 @@ export function Markdown(props: { text: string; streaming?: boolean }) {
     <View style={{ gap: 8 }}>
       <Each of={blocks()} key={(block) => block.id}>
         {(block) => {
-          const kind = () => block().kind;
+          const item = block();
+          const kind = () => item.kind;
           return (
             <View>
               <If when={kind() === "code"} else={
                 <If when={kind() === "heading"} else={
                   <If when={kind() === "list"} else={
-                    <Text style={{ fontSize: 15, lineHeight: 22, color: colors.foreground }}>{block().kind === "paragraph" ? block().text : ""}</Text>
+                    <Text style={{ fontSize: 15, lineHeight: 22, color: colors.foreground }}>{item.kind === "paragraph" ? item.text : ""}</Text>
                   }>
                     <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
                       <Text style={{ fontSize: 15, lineHeight: 22, color: colors.brand }}>•</Text>
-                      <Text style={{ flex: 1, fontSize: 15, lineHeight: 22, color: colors.foreground }}>{block().kind === "list" ? block().text : ""}</Text>
+                      <Text style={{ flex: 1, fontSize: 15, lineHeight: 22, color: colors.foreground }}>{item.kind === "list" ? item.text : ""}</Text>
                     </View>
                   </If>
                 }>
                   <Text style={{
-                    fontSize: block().kind === "heading" && block().level === 1 ? 22 : block().kind === "heading" && block().level === 2 ? 19 : 17,
+                    fontSize: item.kind === "heading" && item.level === 1 ? 22 : item.kind === "heading" && item.level === 2 ? 19 : 17,
                     lineHeight: 26,
                     fontWeight: "600",
                     color: colors.foreground,
                   }}>
-                    {block().kind === "heading" ? block().text : ""}
+                    {item.kind === "heading" ? item.text : ""}
                   </Text>
                 </If>
               }>
                 <View style={{ backgroundColor: colors.inset, borderWidth: 1, borderColor: colors.border, borderRadius: radius.inset, padding: 12, gap: 6 }}>
-                  <If when={block().kind === "code" && block().language !== ""}>
-                    <Text style={{ fontSize: 11, fontFamily: "monospace", color: colors.mutedForeground }}>{block().kind === "code" ? block().language : ""}</Text>
+                  <If when={item.kind === "code" && item.language !== ""}>
+                    <Text style={{ fontSize: 11, fontFamily: "monospace", color: colors.mutedForeground }}>{item.kind === "code" ? item.language : ""}</Text>
                   </If>
                   <Text style={{ fontSize: 13, lineHeight: 19, fontFamily: "monospace", color: colors.code, userSelect: "text" }}>
-                    {block().kind === "code" ? block().text : ""}
+                    {item.kind === "code" ? item.text : ""}
                   </Text>
                 </View>
               </If>
-              <If when={props.streaming && block().id === blocks()[blocks().length - 1]?.id}>
+              <If when={props.streaming && item.id === blocks()[blocks().length - 1]?.id}>
                 <Text style={{ fontSize: 15, lineHeight: 22, color: alpha(colors.primary, 0.75) }}>▍</Text>
               </If>
             </View>

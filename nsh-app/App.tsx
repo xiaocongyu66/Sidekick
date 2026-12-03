@@ -1,4 +1,4 @@
-import { List, Scroll, signal, Text, View, windowSize } from "nsh";
+import { List, mount, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Sheet } from "nsh/base";
 import type { DshConfig } from "./dsh";
 import { ChatPage } from "./pages/Chat";
@@ -98,7 +98,7 @@ function Drawer(props: { open: boolean; onOpenChange: (open: boolean) => void; o
                   backgroundColor: getCurrentSessionId() === session().sessionId ? colors.sidebarAccent : "transparent",
                 }}
               >
-                <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: getCurrentSessionId() === session().sessionId ? "600" : "500", color: colors.sidebarForeground }}>{sessionTitle(session().sessionId)}</Text>
+                <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: getCurrentSessionId() === session().sessionId ? "600" : "500", color: colors.sidebarForeground }}>{sessionTitle(session().sessionId)}</Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                   <StatusDot tone={session().running ? "up" : "faint"} />
                   <Text style={{ flex: 1, fontSize: 11, color: colors.mutedForeground }}>{updatedLabel(session().updatedAt)}</Text>
@@ -134,7 +134,7 @@ function Drawer(props: { open: boolean; onOpenChange: (open: boolean) => void; o
         <Avatar name="你" size={36} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ fontSize: 13, fontWeight: "600", color: colors.sidebarForeground }}>本地用户</Text>
-          <Text numberOfLines={1} style={{ fontSize: 10, color: colors.mutedForeground }}>{getConfig()?.baseUrl ?? "未配置"}</Text>
+          <Text style={{ numberOfLines: 1, fontSize: 10, color: colors.mutedForeground }}>{getConfig()?.baseUrl ?? "未配置"}</Text>
         </View>
         <IconButton label="断开连接" glyph="⏏" onPress={disconnect} />
       </View>

@@ -134,14 +134,14 @@ export function ChatPage(props: {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <View style={{ paddingTop: safeAreaInsets().top, backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.line }}>
+      <View style={{ paddingTop: safeAreaInsets()().top, backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.line }}>
         <View style={{ height: 56, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8 }}>
           <IconButton label="打开菜单" glyph="☰" onPress={props.onMenu} />
           <View style={{ flex: 1, gap: 2 }}>
-            <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: "700", color: colors.foreground }}>Sidekick</Text>
+            <Text style={{ numberOfLines: 1, fontSize: 16, fontWeight: "700", color: colors.foreground }}>Sidekick</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <StatusDot tone={connectionTone()} />
-              <Text numberOfLines={1} style={{ fontSize: 11, color: colors.mutedForeground }}>{connectionLabel()}</Text>
+              <Text style={{ numberOfLines: 1, fontSize: 11, color: colors.mutedForeground }}>{connectionLabel()}</Text>
             </View>
           </View>
           <IconButton label="新对话" glyph="＋" onPress={props.onNewChat} />
@@ -197,12 +197,12 @@ export function ChatPage(props: {
 
         <If when={getError()}>
           <View style={{ pointerEvents: "none", position: "absolute", top: 8, left: 12, right: 12, backgroundColor: colors.destructiveTint, borderWidth: 1, borderColor: alpha(colors.destructive, 0.25), borderRadius: radius.control, paddingHorizontal: 12, paddingVertical: 9 }}>
-            <Text numberOfLines={3} style={{ fontSize: 12, lineHeight: 17, color: colors.destructive }}>{getError() ?? ""}</Text>
+            <Text style={{ numberOfLines: 3, fontSize: 12, lineHeight: 17, color: colors.destructive }}>{getError() ?? ""}</Text>
           </View>
         </If>
       </View>
 
-      <View style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: keyboardFrame().height > 0 ? 8 : safeAreaInsets().bottom + 8, gap: 6 }}>
+      <View style={{ paddingHorizontal: 14, paddingTop: 8, paddingBottom: keyboardFrame().height > 0 ? 8 : safeAreaInsets()().bottom + 8, gap: 6 }}>
         <View style={{ ...composerSurface(), padding: 6, gap: 4 }}>
           <Input
             ref={input}
@@ -228,8 +228,8 @@ export function ChatPage(props: {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 2 }}>
             <Avatar name="你" size={28} />
             <View style={{ flex: 1, gap: 1 }}>
-              <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "600", color: colors.foreground }}>{modelLabel()}</Text>
-              <Text numberOfLines={1} style={{ fontSize: 10, color: colors.faint }}>{getCurrentSessionId()?.slice(0, 8) ?? "等待会话"}</Text>
+              <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "600", color: colors.foreground }}>{modelLabel()}</Text>
+              <Text style={{ numberOfLines: 1, fontSize: 10, color: colors.faint }}>{getCurrentSessionId()?.slice(0, 8) ?? "等待会话"}</Text>
             </View>
             <If when={isRunning()} else={
               <View style={{ opacity: draft().trim() === "" ? 0.35 : 1 }}>

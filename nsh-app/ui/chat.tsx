@@ -1,6 +1,6 @@
 import type { ChatMessage, ToolSummary } from "../dsh";
 import { Text, View } from "nsh";
-import { Avatar, IconButton } from "./controls";
+import { Avatar, Button, IconButton } from "./controls";
 import { Markdown } from "./markdown";
 import { alpha, colors, radius } from "./tokens";
 
@@ -21,7 +21,7 @@ function ToolCard(props: { tool: ToolSummary }) {
         <Text style={{ fontSize: 11, color: tint() }}>{status()}</Text>
       </View>
       <If when={props.tool.arguments !== ""}>
-        <Text numberOfLines={4} style={{ fontSize: 11, lineHeight: 16, fontFamily: "monospace", color: colors.mutedForeground }}>{props.tool.arguments}</Text>
+        <Text style={{ numberOfLines: 4, fontSize: 11, lineHeight: 16, fontFamily: "monospace", color: colors.mutedForeground }}>{props.tool.arguments}</Text>
       </If>
     </View>
   );

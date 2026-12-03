@@ -84,42 +84,7 @@ jobs:
           if-no-files-found: error
 
   libnode:
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Android NDK
-        run: |
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$sdkmanager" --licenses > /dev/null
-          "$sdkmanager" "ndk;27.2.12479018"
-
-      - name: Build libnode for Android arm64
-        env:
-          ANDROID_API: "24"
-          NODEJS_GIT: https://github.com/nodejs/node
-          NODEJS_BRANCH: v24.22.3
-        run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          bash third_party/yunzai-rust/libnode/scripts/build-android-arm64.bash
-
-      - name: Verify 16 KB alignment
-        run: |
-          LIB=third_party/yunzai-rust/libnode/release/libnode-android-arm64/libnode.so
-          test -s "$LIB"
-          readelf -lW "$LIB" | grep 'LOAD' | grep -q '0x4000'
-          file "$LIB"
-
-      - name: Upload libnode
-        uses: actions/upload-artifact@v4
-        with:
-          name: libnode-android-arm64
-          path: third_party/yunzai-rust/libnode/release/libnode-android-arm64/libnode.so
-          if-no-files-found: error
+    uses: ./.github/workflows/libnode.yml
 
   apk:
     needs: [build, libnode]

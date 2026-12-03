@@ -2,6 +2,7 @@ name: Libnode Android
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -20,16 +21,34 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Compute cache key
+        id: metadata
+        run: |
+          source_hash=$(sha256sum \
+            third_party/yunzai-rust/libnode/scripts/build-android-arm64.bash \
+            third_party/yunzai-rust/libnode/patches/v24.22.3/android-getauxval.patch \
+            | sha256sum | cut -d' ' -f1)
+          echo "key=libnode-android-arm64-v24.22.3-ndk27.2.12479018-api24-${source_hash}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache libnode
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: third_party/yunzai-rust/libnode/release/libnode-android-arm64/libnode.so
+          key: ${{ steps.metadata.outputs.key }}
+
       - name: Install Android NDK
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null
           "$sdkmanager" "ndk;27.2.12479018"
 
       - name: Build libnode for Android arm64
+        if: steps.cache.outputs.cache-hit != 'true'
         env:
           ANDROID_API: "24"
-          NODEJS_GIT: https://github.com/nodejs/node
+          NODEJS_GIT: https://ghfast.top/https://github.com/nodejs/node
           NODEJS_BRANCH: v24.22.3
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"

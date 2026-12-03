@@ -45,7 +45,7 @@ git apply "$ROOT_DIR/patches/v24.22.3/android-getauxval.patch"
   --without-corepack \
   --openssl-no-asm
 
-make -j2
+make -j"${JOBS:-$(nproc)}"
 
 cp out/Release/libnode.so "$OUT_DIR/libnode.so"
 "$STRIP" --strip-unneeded "$OUT_DIR/libnode.so"

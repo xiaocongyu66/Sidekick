@@ -31,6 +31,7 @@ mkdir -p "$BUILD_DIR" "$OUT_DIR"
 git clone --depth=1 --branch "$NODEJS_BRANCH" "$NODEJS_GIT" "$NODE_DIR"
 
 cd "$NODE_DIR"
+git apply "$ROOT_DIR/patches/v24.22.3/android-getauxval.patch"
 ./configure \
   --shared \
   --cross-compiling \

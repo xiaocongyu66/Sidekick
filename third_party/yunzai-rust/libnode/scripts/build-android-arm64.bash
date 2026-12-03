@@ -16,8 +16,10 @@ export AR="$TOOLCHAIN/llvm-ar"
 export RANLIB="$TOOLCHAIN/llvm-ranlib"
 export STRIP="$TOOLCHAIN/llvm-strip"
 export LD="$TOOLCHAIN/ld.lld"
-export CC_host="$TOOLCHAIN/clang"
-export CXX_host="$TOOLCHAIN/clang++"
+export CC_host=/usr/bin/gcc
+export CXX_host=/usr/bin/g++
+export AR_host=/usr/bin/ar
+export RANLIB_host=/usr/bin/ranlib
 export LDFLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 export GYP_DEFINES="target_arch=arm64 v8_target_arch=arm64 android_target_arch=arm64 host_os=linux OS=android android_ndk_path=$ANDROID_NDK_HOME"
 

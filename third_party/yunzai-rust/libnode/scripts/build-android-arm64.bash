@@ -5,7 +5,7 @@ ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 NODEJS_GIT=${NODEJS_GIT:-https://github.com/nodejs/node}
 NODEJS_BRANCH=${NODEJS_BRANCH:-v24.22.3}
 ANDROID_NDK_HOME=${ANDROID_NDK_HOME:?ANDROID_NDK_HOME is required}
-ANDROID_API=${ANDROID_API:-21}
+ANDROID_API=${ANDROID_API:-24}
 
 TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 TARGET=aarch64-linux-android$ANDROID_API
@@ -31,7 +31,6 @@ mkdir -p "$BUILD_DIR" "$OUT_DIR"
 git clone --depth=1 --branch "$NODEJS_BRANCH" "$NODEJS_GIT" "$NODE_DIR"
 
 cd "$NODE_DIR"
-python3 android_configure.py patch
 ./configure \
   --shared \
   --cross-compiling \

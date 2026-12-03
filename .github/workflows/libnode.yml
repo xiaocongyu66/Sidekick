@@ -28,7 +28,7 @@ jobs:
 
       - name: Build libnode for Android arm64
         env:
-          ANDROID_API: "21"
+          ANDROID_API: "24"
           NODEJS_GIT: https://github.com/nodejs/node
           NODEJS_BRANCH: v24.22.3
         run: |

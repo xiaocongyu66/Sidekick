@@ -299,8 +299,8 @@ fn handle_frame(frame: &Value, pending: &PendingMap, notifications: Option<&mpsc
 }
 
 fn extract_runtime(files: &Path) -> Result<(), String> {
-    let version_asset = "nsh/assets/@sidekick-native/dsh-runtime-version.txt";
-    let runtime_asset = "nsh/assets/@sidekick-native/dsh-runtime.tar.gz";
+    let version_asset = "@sidekick-native/dsh-runtime-version.txt";
+    let runtime_asset = "@sidekick-native/dsh-runtime.tar.gz";
     let version = read_asset(version_asset).ok_or_else(|| "缺少 DSH 运行时版本资源".to_owned())?;
     let version_path = files.join("dsh-runtime-version.txt");
     if fs::read(&version_path).ok().as_deref() == Some(version.as_slice()) {

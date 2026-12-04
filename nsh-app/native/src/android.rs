@@ -54,7 +54,7 @@ impl Backend {
         let files = files_dir().ok_or_else(|| "无法取得 Android filesDir".to_owned())?;
         let dsh_home = files.join("dsh-home");
         fs::create_dir_all(&dsh_home).map_err(|error| format!("创建 DSH_HOME 失败: {error}"))?;
-        // SAFETY: these variables are set before the Node thread starts and are only read by it.
+        // 安全性：这些变量在 Node 线程启动前设置，且仅由该线程读取。
         unsafe {
             std::env::set_var("DEEPSEEK_API_KEY", &api_key);
             std::env::set_var("DSH_MODEL", &model);

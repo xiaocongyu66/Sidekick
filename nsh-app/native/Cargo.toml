@@ -10,7 +10,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 nsh-core = { path = "../../nsh-src/crates/nsh-core" }
-nsh-platform-android = { path = "../../nsh-src/crates/nsh-platform-android" }
+nsh_platform_android = { package = "nsh-platform-android", path = "../../nsh-src/crates/nsh-platform-android" }
 flate2 = "1"
 libloading = "0.8"
 serde_json = "1"

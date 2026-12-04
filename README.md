@@ -24,7 +24,7 @@ patches/                  CI 中应用的 DSH / NSH Android 兼容补丁
 所有构建都在 GitHub Actions 中执行，不在本地安装依赖或构建 APK。
 
 - `dsh-android-runtime`：精简 DSH SDK 运行时。
-- `libnode-android-arm64`：Node.js v24.22.3 Android arm64 动态库。
+- `libnode-android-arm64`：Node.js v24.22.3 Android arm64 动态库，使用 full-icu 提供完整 `Intl` 数据。
 - `sidekick-apk`：同时包含 NSH 前端、DSH 后端和 libnode 的 Android APK，`arm64-v8a`，API 26+，使用 debug 签名。
 
 工作流：`.github/workflows/ci.yml`。libnode 由独立可复用 workflow `.github/workflows/libnode.yml` 构建，并按 Node 版本、NDK、API 和源码哈希缓存最终动态库；缓存命中时不再编译 Node 源码。

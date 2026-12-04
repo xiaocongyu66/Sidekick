@@ -40,7 +40,7 @@ git apply "$ROOT_DIR/patches/v24.22.3/android-v8-trap-handler.patch"
   --cross-compiling \
   --dest-os=android \
   --dest-cpu=arm64 \
-  --without-intl \
+  --with-intl=small-icu \
   --without-inspector \
   --without-node-snapshot \
   --without-node-code-cache \

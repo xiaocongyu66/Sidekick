@@ -169,8 +169,9 @@ fn start_runtime(files: &Path) -> Result<(), String> {
     extract_runtime(files)?;
 
     load_native_library("node").map_err(|error| format!("加载 libnode.so 失败: {error}"))?;
-    let library =
-        Library::new("libnode.so").map_err(|error| format!("打开 libnode.so 失败: {error}"))?;
+    // SAFETY: Android loaded this packaged library before resolving its exported Node entry point.
+    let library = unsafe { Library::new("libnode.so") }
+        .map_err(|error| format!("打开 libnode.so 失败: {error}"))?;
     let start_fn = *unsafe {
         library.get::<unsafe extern "C" fn(i32, *mut *const std::ffi::c_char) -> i32>(
             b"_ZN4node5StartEiPPc\0",

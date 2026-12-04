@@ -58,7 +58,7 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/sidekick-dsh"
           pnpm --filter @sidekick/android-runtime deploy --prod --no-optional "$RUNNER_TEMP/sidekick-dsh"
-          tar --dereference -C "$RUNNER_TEMP/sidekick-dsh" -czf "$RUNNER_TEMP/dsh-android-runtime.tar.gz" .
+          tar --dereference --hard-dereference -C "$RUNNER_TEMP/sidekick-dsh" -czf "$RUNNER_TEMP/dsh-android-runtime.tar.gz" .
           cp pnpm-lock.yaml "$RUNNER_TEMP/pnpm-lock.yaml"
           du -sh "$RUNNER_TEMP/sidekick-dsh"
 

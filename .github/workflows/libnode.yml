@@ -27,6 +27,7 @@ jobs:
           source_hash=$(sha256sum \
             third_party/yunzai-rust/libnode/scripts/build-android-arm64.bash \
             third_party/yunzai-rust/libnode/patches/v24.22.3/android-getauxval.patch \
+            third_party/yunzai-rust/libnode/patches/v24.22.3/android-v8-trap-handler.patch \
             | sha256sum | cut -d' ' -f1)
           echo "key=libnode-android-arm64-v24.22.3-ndk27.2.12479018-api24-${source_hash}" >> "$GITHUB_OUTPUT"
 

@@ -34,6 +34,7 @@ git clone --depth=1 --branch "$NODEJS_BRANCH" "$NODEJS_GIT" "$NODE_DIR"
 
 cd "$NODE_DIR"
 git apply "$ROOT_DIR/patches/v24.22.3/android-getauxval.patch"
+git apply "$ROOT_DIR/patches/v24.22.3/android-v8-trap-handler.patch"
 ./configure \
   --shared \
   --cross-compiling \

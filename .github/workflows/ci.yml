@@ -178,6 +178,11 @@ jobs:
             --out "$RUNNER_TEMP/Sidekick.apk" \
             "$RUNNER_TEMP/Sidekick-aligned.apk"
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/Sidekick.apk"
+          unzip -l "$RUNNER_TEMP/Sidekick.apk" | grep 'lib/arm64-v8a/libnode.so'
+          unzip -l "$RUNNER_TEMP/Sidekick.apk" | grep 'assets/nsh/assets/@sidekick-native/dsh-runtime.tar.gz'
+          if readelf -d "$RUNNER_TEMP/libnode/libnode.so" | grep -q 'libc++_shared.so'; then
+            unzip -l "$RUNNER_TEMP/Sidekick.apk" | grep 'lib/arm64-v8a/libc++_shared.so'
+          fi
           cp "$RUNNER_TEMP/Sidekick.apk" nsh-app/.nsh/out/Sidekick.apk
 
       - name: Upload Android APK

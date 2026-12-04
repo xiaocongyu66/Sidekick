@@ -59,7 +59,7 @@ jobs:
         run: |
           LIB=third_party/yunzai-rust/libnode/release/libnode-android-arm64/libnode.so
           test -s "$LIB"
-          readelf -lW "$LIB" | grep 'LOAD' | grep -q '0x4000'
+          readelf -lW "$LIB" | awk '$1 == "LOAD" { if ($NF != "0x4000") bad=1; count++ } END { exit (bad || count == 0) }'
           file "$LIB"
 
       - name: Upload libnode

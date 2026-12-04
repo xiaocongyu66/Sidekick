@@ -22,14 +22,14 @@
      /// `com.longbridge.nsh.NshView` instance methods.
      pub(crate) view_submit: JMethodID,
      pub(crate) view_report_error: JMethodID,
-@@ -127,6 +128,7 @@ pub(crate) fn init(vm: JavaVM) -> jni::errors::Result<()> {
-         view_submit: env.get_method_id(view_class, "submit", "([B[Ljava/lang/Object;J)V")?,
-         view_report_error: env.get_method_id(view_class, "reportError", "(Ljava/lang/String;)V")?,
+@@ -151,6 +152,7 @@ pub(crate) fn init(vm: JavaVM) -> jni::errors::Result<()> {
+             "devError",
+             "(Ljava/lang/String;Ljava/lang/String;Z)V",
+         )?,
 +        view_class: view,
-         view_read_asset: env.get_method_id(view_class, "readAsset", "(Ljava/lang/String;)[B")?,
-         view_request_frame: env.get_method_id(view_class, "requestJsFrame", "()V")?,
-         view_run_main_thread_tasks: env.get_method_id(view_class, "runMainThreadTasks", "()V")?,
-         view_shader_frame: env.get_method_id(
+         #[cfg(feature = "dev")]
+         test_agent: class(&mut env, "com/longbridge/nsh/TestAgent")?,
+         text,
 --- a/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
 +++ b/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
 @@ -164,6 +164,7 @@
@@ -75,15 +75,12 @@
          try {
 --- /dev/null
 +++ b/crates/nsh-platform-android/src/android_ext.rs
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,57 @@
 +//! Android host access for embedded runtimes.
 +
 +use std::path::PathBuf;
 +
-+use jni::{
-+    JNIEnv,
-+    objects::{JByteArray, JClass, JString, JValue},
-+};
++use jni::objects::{JByteArray, JClass, JString, JValue};
 +
 +pub fn files_dir() -> Option<PathBuf> {
 +    let java = crate::java::java();
@@ -93,7 +90,7 @@
 +    if result.is_err() {
 +        let _ = env.exception_clear();
 +    }
-+    let path = result.ok()?.l()?;
++    let path = result.ok()?.l().ok()?;
 +    let path = JString::from(path);
 +    let path: String = env.get_string(&path).ok()?.into();
 +    Some(PathBuf::from(path))
@@ -130,7 +127,7 @@
 +    if result.is_err() {
 +        let _ = env.exception_clear();
 +    }
-+    let array = result.ok()?.l()?;
++    let array = result.ok()?.l().ok()?;
 +    if array.is_null() {
 +        return None;
 +    }

@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import net from 'node:net'
 import { PassThrough } from 'node:stream'
@@ -11,9 +11,6 @@ if (!socketPath || !dshHome || !workspace) {
 
 process.env.DSH_HOME = dshHome
 process.env.DSH_TELEMETRY_DISABLED = '1'
-const runtimeConfig = JSON.parse(readFileSync(join(dshHome, 'runtime-config.json'), 'utf8'))
-if (runtimeConfig.apiKey) process.env.DEEPSEEK_API_KEY = runtimeConfig.apiKey
-if (runtimeConfig.model) process.env.DSH_MODEL = runtimeConfig.model
 process.chdir(workspace)
 ensureHome()
 

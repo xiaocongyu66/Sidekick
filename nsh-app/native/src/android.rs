@@ -13,9 +13,12 @@ use flate2::read::GzDecoder;
 use libloading::Library;
 use nsh_core::prelude::*;
 use nsh_platform_android::{files_dir, load_native_library, read_asset};
-use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, OwnedReadHalf, OwnedWriteHalf};
-use tokio::net::UnixStream;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{
+    UnixStream,
+    unix::{OwnedReadHalf, OwnedWriteHalf},
+};
 use tokio::sync::{mpsc, oneshot};
 
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<String, String>>>>>;
@@ -24,7 +27,6 @@ struct Request {
     id: u64,
     method: String,
     params: Value,
-    reply: oneshot::Sender<Result<String, String>>,
 }
 
 #[derive(Clone)]
@@ -73,18 +75,25 @@ impl Backend {
     }
 
     pub async fn request(method: String, params: String) -> Result<String, String> {
-        let params: Value = serde_json::from_str(&params).map_err(|error| format!("无效 JSON 参数: {error}"))?;
+        let params: Value =
+            serde_json::from_str(&params).map_err(|error| format!("无效 JSON 参数: {error}"))?;
         let state = STATE
             .get()
             .and_then(|state| state.lock().ok().and_then(|state| state.clone()))
             .ok_or_else(|| "DSH 尚未启动".to_owned())?;
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let (reply, response) = oneshot::channel();
-        state.pending.lock().map_err(|_| "DSH 状态锁不可用")?.insert(id, reply);
         state
-            .requests
-            .send(Request { id, method, params, reply })
-            .map_err(|_| "DSH 通道已关闭".to_owned())?;
+            .pending
+            .lock()
+            .map_err(|_| "DSH 状态锁不可用")?
+            .insert(id, reply);
+        if state.requests.send(Request { id, method, params }).is_err() {
+            if let Ok(mut pending) = state.pending.lock() {
+                pending.remove(&id);
+            }
+            return Err("DSH 通道已关闭".to_owned());
+        }
         tokio::time::timeout(Duration::from_secs(120), response)
             .await
             .map_err(|_| {
@@ -117,7 +126,10 @@ impl Backend {
     }
 
     pub async fn stop() -> Result<(), String> {
-        if let Some(state) = STATE.get().and_then(|state| state.lock().ok().and_then(|state| state.clone())) {
+        if let Some(state) = STATE
+            .get()
+            .and_then(|state| state.lock().ok().and_then(|state| state.clone()))
+        {
             let _ = request_inner(&state, "shutdown".to_owned(), json!({})).await;
         }
         STARTED.store(false, Ordering::SeqCst);
@@ -128,11 +140,17 @@ impl Backend {
 async fn request_inner(state: &State, method: String, params: Value) -> Result<String, String> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let (reply, response) = oneshot::channel();
-    state.pending.lock().map_err(|_| "DSH 状态锁不可用")?.insert(id, reply);
     state
-        .requests
-        .send(Request { id, method, params, reply })
-        .map_err(|_| "DSH 通道已关闭".to_owned())?;
+        .pending
+        .lock()
+        .map_err(|_| "DSH 状态锁不可用")?
+        .insert(id, reply);
+    if state.requests.send(Request { id, method, params }).is_err() {
+        if let Ok(mut pending) = state.pending.lock() {
+            pending.remove(&id);
+        }
+        return Err("DSH 通道已关闭".to_owned());
+    }
     tokio::time::timeout(Duration::from_secs(120), response)
         .await
         .map_err(|_| {
@@ -151,7 +169,8 @@ fn start_runtime(files: &Path) -> Result<(), String> {
     extract_runtime(files)?;
 
     load_native_library("node").map_err(|error| format!("加载 libnode.so 失败: {error}"))?;
-    let library = Library::new("libnode.so").map_err(|error| format!("打开 libnode.so 失败: {error}"))?;
+    let library =
+        Library::new("libnode.so").map_err(|error| format!("打开 libnode.so 失败: {error}"))?;
     let start_fn = *unsafe {
         library.get::<unsafe extern "C" fn(i32, *mut *const std::ffi::c_char) -> i32>(
             b"_ZN4node5StartEiPPc\0",
@@ -182,7 +201,8 @@ fn start_runtime(files: &Path) -> Result<(), String> {
         .name("sidekick-node".into())
         .stack_size(16 * 1024 * 1024)
         .spawn(move || {
-            let mut pointers: Vec<*const std::ffi::c_char> = argv.iter().map(|arg| arg.as_ptr()).collect();
+            let mut pointers: Vec<*const std::ffi::c_char> =
+                argv.iter().map(|arg| arg.as_ptr()).collect();
             pointers.push(std::ptr::null());
             let code = unsafe { start_fn(argc, pointers.as_mut_ptr()) };
             append_log(&log_path, &format!("node::Start exited with {code}\n"));
@@ -195,17 +215,24 @@ fn start_runtime(files: &Path) -> Result<(), String> {
     let (requests, receiver) = mpsc::unbounded_channel::<Request>();
     let (notification_tx, notification_rx) = mpsc::unbounded_channel::<String>();
     let _ = NOTIFICATION_TX.set(notification_tx);
-    let _ = NOTIFICATION_RX.get_or_init(|| Mutex::new(None)).lock().map(|mut slot| {
-        *slot = Some(notification_rx);
-    });
-    spawn_writer(writer, receiver);
+    let _ = NOTIFICATION_RX
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .map(|mut slot| {
+            *slot = Some(notification_rx);
+        });
+    spawn_writer(writer, receiver, Arc::clone(&pending));
     spawn_reader(reader, Arc::clone(&pending), NOTIFICATION_TX.get().cloned());
 
     STATE
         .get_or_init(|| Mutex::new(None))
         .lock()
         .map_err(|_| "DSH 状态锁不可用")?
-        .replace(State { requests, pending, dsh_home });
+        .replace(State {
+            requests,
+            pending,
+            dsh_home,
+        });
     Ok(())
 }
 
@@ -213,8 +240,11 @@ fn connect_socket(path: &Path) -> Result<UnixStream, String> {
     for _ in 0..600 {
         match StdUnixStream::connect(path) {
             Ok(stream) => {
-                stream.set_nonblocking(true).map_err(|error| format!("设置 socket 非阻塞失败: {error}"))?;
-                return UnixStream::from_std(stream).map_err(|error| format!("接管 socket 失败: {error}"));
+                stream
+                    .set_nonblocking(true)
+                    .map_err(|error| format!("设置 socket 非阻塞失败: {error}"))?;
+                return UnixStream::from_std(stream)
+                    .map_err(|error| format!("接管 socket 失败: {error}"));
             }
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
         }
@@ -222,11 +252,17 @@ fn connect_socket(path: &Path) -> Result<UnixStream, String> {
     Err("等待 DSH 启动超时".to_owned())
 }
 
-fn spawn_writer(writer: OwnedWriteHalf, mut receiver: mpsc::UnboundedReceiver<Request>) {
+fn spawn_writer(
+    writer: OwnedWriteHalf,
+    mut receiver: mpsc::UnboundedReceiver<Request>,
+    pending: PendingMap,
+) {
     std::thread::Builder::new()
         .name("sidekick-dsh-writer".into())
         .spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
             let Ok(runtime) = runtime else { return };
             runtime.block_on(async move {
                 let mut writer = writer;
@@ -240,7 +276,24 @@ fn spawn_writer(writer: OwnedWriteHalf, mut receiver: mpsc::UnboundedReceiver<Re
                     let mut line = serde_json::to_vec(&frame).unwrap_or_default();
                     line.push(b'\n');
                     if let Err(error) = writer.write_all(&line).await {
-                        let _ = request.reply.send(Err(format!("写入 DSH 失败: {error}")));
+                        let message = format!("写入 DSH 失败: {error}");
+                        if let Some(reply) = pending
+                            .lock()
+                            .ok()
+                            .and_then(|mut pending| pending.remove(&request.id))
+                        {
+                            let _ = reply.send(Err(message.clone()));
+                        }
+                        while let Some(request) = receiver.recv().await {
+                            if let Some(reply) = pending
+                                .lock()
+                                .ok()
+                                .and_then(|mut pending| pending.remove(&request.id))
+                            {
+                                let _ = reply.send(Err(message.clone()));
+                            }
+                        }
+                        break;
                     }
                 }
             });
@@ -248,11 +301,17 @@ fn spawn_writer(writer: OwnedWriteHalf, mut receiver: mpsc::UnboundedReceiver<Re
         .ok();
 }
 
-fn spawn_reader(reader: OwnedReadHalf, pending: PendingMap, notifications: Option<mpsc::UnboundedSender<String>>) {
+fn spawn_reader(
+    reader: OwnedReadHalf,
+    pending: PendingMap,
+    notifications: Option<mpsc::UnboundedSender<String>>,
+) {
     std::thread::Builder::new()
         .name("sidekick-dsh-reader".into())
         .spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
             let Ok(runtime) = runtime else { return };
             runtime.block_on(async move {
                 let mut reader = reader;
@@ -269,8 +328,12 @@ fn spawn_reader(reader: OwnedReadHalf, pending: PendingMap, notifications: Optio
                     buffer.extend_from_slice(&chunk[..read]);
                     while let Some(position) = buffer.iter().position(|byte| *byte == b'\n') {
                         let line: Vec<u8> = buffer.drain(..=position).collect();
-                        let Ok(text) = String::from_utf8(line) else { continue };
-                        let Ok(frame) = serde_json::from_str::<Value>(text.trim()) else { continue };
+                        let Ok(text) = String::from_utf8(line) else {
+                            continue;
+                        };
+                        let Ok(frame) = serde_json::from_str::<Value>(text.trim()) else {
+                            continue;
+                        };
                         handle_frame(&frame, &pending, notifications.as_ref());
                     }
                 }
@@ -279,16 +342,29 @@ fn spawn_reader(reader: OwnedReadHalf, pending: PendingMap, notifications: Optio
         .ok();
 }
 
-fn handle_frame(frame: &Value, pending: &PendingMap, notifications: Option<&mpsc::UnboundedSender<String>>) {
+fn handle_frame(
+    frame: &Value,
+    pending: &PendingMap,
+    notifications: Option<&mpsc::UnboundedSender<String>>,
+) {
     if let Some(id) = frame.get("id").and_then(Value::as_u64) {
-        if let Some(reply) = pending.lock().ok().and_then(|mut pending| pending.remove(&id)) {
+        if let Some(reply) = pending
+            .lock()
+            .ok()
+            .and_then(|mut pending| pending.remove(&id))
+        {
             if let Some(error) = frame.get("error") {
                 let code = error.get("code").and_then(Value::as_i64).unwrap_or(-32603);
-                let message = error.get("message").and_then(Value::as_str).unwrap_or("DSH 请求失败");
+                let message = error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("DSH 请求失败");
                 let _ = reply.send(Err(format!("DSH {code}: {message}")));
             } else {
                 let result = frame.get("result").cloned().unwrap_or(Value::Null);
-                let _ = reply.send(Ok(serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned())));
+                let _ = reply.send(Ok(
+                    serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned())
+                ));
             }
         }
         return;
@@ -315,13 +391,16 @@ fn extract_runtime(files: &Path) -> Result<(), String> {
     let archive = read_asset(runtime_asset).ok_or_else(|| "缺少 DSH 运行时资源包".to_owned())?;
     let destination = files.join("dsh");
     if destination.exists() {
-        fs::remove_dir_all(&destination).map_err(|error| format!("清理旧 DSH 运行时失败: {error}"))?;
+        fs::remove_dir_all(&destination)
+            .map_err(|error| format!("清理旧 DSH 运行时失败: {error}"))?;
     }
-    fs::create_dir_all(&destination).map_err(|error| format!("创建 DSH 运行时目录失败: {error}"))?;
+    fs::create_dir_all(&destination)
+        .map_err(|error| format!("创建 DSH 运行时目录失败: {error}"))?;
     tar::Archive::new(GzDecoder::new(&archive[..]))
         .unpack(&destination)
         .map_err(|error| format!("解压 DSH 运行时失败: {error}"))?;
-    fs::write(version_path, version).map_err(|error| format!("记录 DSH 运行时版本失败: {error}"))?;
+    fs::write(version_path, version)
+        .map_err(|error| format!("记录 DSH 运行时版本失败: {error}"))?;
     Ok(())
 }
 

@@ -141,12 +141,6 @@ jobs:
         working-directory: nsh-src
         run: cargo build --release -p nsh-cli
 
-      - name: Install NSH Android runtime
-        run: |
-          NSH="$GITHUB_WORKSPACE/nsh-src/target/release/nsh"
-          "$NSH" --version
-          "$NSH" component add android
-
       - name: Check NSH app
         working-directory: nsh-app
         run: ../nsh-src/target/release/nsh check

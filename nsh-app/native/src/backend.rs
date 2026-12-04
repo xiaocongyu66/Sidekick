@@ -1,6 +1,7 @@
 use nsh_core::prelude::*;
 
 #[cfg(target_os = "android")]
+#[path = "android.rs"]
 mod android;
 
 #[cfg(target_os = "android")]

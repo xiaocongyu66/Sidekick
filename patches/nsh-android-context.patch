@@ -11,58 +11,101 @@
  /// What [`ui_sets!`] gives.
  pub use nsh_core::element::Registry;
  /// What [`root!`] gives.
+--- a/crates/nsh-platform-android/src/java.rs
++++ b/crates/nsh-platform-android/src/java.rs
+@@ -32,7 +32,8 @@ pub(crate) struct Java {
+     pub(crate) net_send: JStaticMethodID,
+     pub(crate) net_finish: JStaticMethodID,
+     pub(crate) net_pause: JStaticMethodID,
+     pub(crate) net_cancel: JStaticMethodID,
++    pub(crate) view_class: GlobalRef,
+     /// `com.longbridge.nsh.NshView` instance methods.
+     pub(crate) view_submit: JMethodID,
+     pub(crate) view_report_error: JMethodID,
+@@ -127,6 +128,7 @@ pub(crate) fn init(vm: JavaVM) -> jni::errors::Result<()> {
+         view_submit: env.get_method_id(view_class, "submit", "([B[Ljava/lang/Object;J)V")?,
+         view_report_error: env.get_method_id(view_class, "reportError", "(Ljava/lang/String;)V")?,
++        view_class: view,
+         view_read_asset: env.get_method_id(view_class, "readAsset", "(Ljava/lang/String;)[B")?,
+         view_request_frame: env.get_method_id(view_class, "requestJsFrame", "()V")?,
+         view_run_main_thread_tasks: env.get_method_id(view_class, "runMainThreadTasks", "()V")?,
+         view_shader_frame: env.get_method_id(
 --- a/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
 +++ b/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
-@@ -1210,6 +1210,10 @@
-         main.post(() -> {
-             if (errorListener != null) errorListener.onError(message);
-         });
-+    }
-+
-+    void loadNativeLibrary(String name) {
-+        System.loadLibrary(name);
+@@ -164,6 +164,7 @@
+     private final Handler main = new Handler(Looper.getMainLooper());
+     private ErrorListener errorListener;
++    private static volatile Context applicationContext;
+     /** Where `asset:/…` files come from: an http base, a directory, or APK assets. */
+     private volatile String assetHttp;
+     private volatile File assetDir;
+     private volatile String assetApk;
+@@ -195,6 +196,7 @@
+     NshView(Context context, boolean trace, File dataDir, File cacheDir) {
+         super(context);
++        applicationContext = context.getApplicationContext();
+         density = getResources().getDisplayMetrics().density;
+         TextLayouts.cacheDir = context.getCacheDir();
+         mounter = new Mounter(this, new Images(this::readAsset));
+         root = mounter.root;
+@@ -1213,6 +1215,24 @@
      }
 
++    static String filesDirPath() {
++        return applicationContext.getFilesDir().getAbsolutePath();
++    }
++
++    static void loadNativeLibrary(String name) {
++        System.loadLibrary(name);
++    }
++
++    static byte[] readPackagedAsset(String path) {
++        if (path.startsWith("asset:/")) path = path.substring(7);
++        try (InputStream in = applicationContext.getAssets().open("nsh/assets/" + path)) {
++            return Net.readAll(in);
++        } catch (Exception e) {
++            android.util.Log.w("nsh", "cannot read " + path + ": " + e);
++            return null;
++        }
++    }
++
      /** Bytes of an `asset:/…` URI, or null. Blocking: engine and image threads. */
+     byte[] readAsset(String uri) {
+         String path = uri.startsWith("asset:/") ? uri.substring(7) : uri;
+         try {
 --- /dev/null
 +++ b/crates/nsh-platform-android/src/android_ext.rs
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,60 @@
 +//! Android host access for embedded runtimes.
 +
 +use std::path::PathBuf;
 +
 +use jni::{
 +    JNIEnv,
-+    objects::{JByteArray, JObject, JString, JValue},
-+    signature::ReturnType,
++    objects::{JByteArray, JClass, JString, JValue},
 +};
 +
-+fn with_context<T>(f: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> Option<T>) -> Option<T> {
++pub fn files_dir() -> Option<PathBuf> {
 +    let java = crate::java::java();
 +    let mut env = java.vm.attach_current_thread().ok()?;
-+    let context = env
-+        .call_method(java.view.as_obj(), "getContext", "()Landroid/content/Context;", &[])
-+        .ok()?
-+        .l()?;
-+    f(&mut env, &context)
-+}
-+
-+pub fn files_dir() -> Option<PathBuf> {
-+    with_context(|env, context| {
-+        let file = env.call_method(context, "getFilesDir", "()Ljava/io/File;", &[]).ok()?.l()?;
-+        let path = env.call_method(&file, "getAbsolutePath", "()Ljava/lang/String;", &[]).ok()?.l()?;
-+        let path = JString::from(path);
-+        let path: String = env.get_string(&path).ok()?.into();
-+        Some(PathBuf::from(path))
-+    })
++    let class: &JClass<'_> = java.view_class.as_obj().into();
++    let result = env.call_static_method(class, "filesDirPath", "()Ljava/lang/String;", &[]);
++    if result.is_err() {
++        let _ = env.exception_clear();
++    }
++    let path = result.ok()?.l()?;
++    let path = JString::from(path);
++    let path: String = env.get_string(&path).ok()?.into();
++    Some(PathBuf::from(path))
 +}
 +
 +pub fn load_native_library(name: &str) -> Result<(), String> {
 +    let java = crate::java::java();
 +    let mut env = java.vm.attach_current_thread().map_err(|error| error.to_string())?;
++    let class: &JClass<'_> = java.view_class.as_obj().into();
 +    let name = env.new_string(name).map_err(|error| error.to_string())?;
-+    let result = env.call_method(
-+        java.view.as_obj(),
++    let result = env.call_static_method(
++        class,
 +        "loadNativeLibrary",
 +        "(Ljava/lang/String;)V",
 +        &[JValue::Object(&name)],
@@ -76,17 +119,18 @@
 +pub fn read_asset(path: &str) -> Option<Vec<u8>> {
 +    let java = crate::java::java();
 +    let mut env = java.vm.attach_current_thread().ok()?;
++    let class: &JClass<'_> = java.view_class.as_obj().into();
 +    let path = env.new_string(path).ok()?;
-+    let array = unsafe {
-+        env.call_method_unchecked(
-+            java.view.as_obj(),
-+            java.view_read_asset,
-+            ReturnType::Array,
-+            &[JValue::Object(&path).as_jni()],
-+        )
++    let result = env.call_static_method(
++        class,
++        "readPackagedAsset",
++        "(Ljava/lang/String;)[B",
++        &[JValue::Object(&path)],
++    );
++    if result.is_err() {
++        let _ = env.exception_clear();
 +    }
-+    .ok()?
-+    .l()?;
++    let array = result.ok()?.l()?;
 +    if array.is_null() {
 +        return None;
 +    }

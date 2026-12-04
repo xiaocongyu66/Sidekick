@@ -2,18 +2,31 @@
 +++ b/crates/nsh-platform-android/src/lib.rs
 @@ -38,6 +38,10 @@
  use std::ffi::c_void;
- 
+
  pub use host::{run_root, set_runtime};
 +#[cfg(target_os = "android")]
 +mod android_ext;
 +#[cfg(target_os = "android")]
-+pub use android_ext::{files_dir, native_library_dir, read_asset};
++pub use android_ext::{files_dir, load_native_library, read_asset};
  /// What [`ui_sets!`] gives.
  pub use nsh_core::element::Registry;
  /// What [`root!`] gives.
+--- a/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
++++ b/crates/nsh-platform-android/java/com/longbridge/nsh/NshView.java
+@@ -1210,6 +1210,10 @@
+         main.post(() -> {
+             if (errorListener != null) errorListener.onError(message);
+         });
++    }
++
++    void loadNativeLibrary(String name) {
++        System.loadLibrary(name);
+     }
+
+     /** Bytes of an `asset:/…` URI, or null. Blocking: engine and image threads. */
 --- /dev/null
 +++ b/crates/nsh-platform-android/src/android_ext.rs
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,65 @@
 +//! Android host access for embedded runtimes.
 +
 +use std::path::PathBuf;
@@ -44,17 +57,20 @@
 +    })
 +}
 +
-+pub fn native_library_dir() -> Option<PathBuf> {
-+    with_context(|env, context| {
-+        let info = env
-+            .call_method(context, "getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;", &[])
-+            .ok()?
-+            .l()?;
-+        let path = env.get_field(&info, "nativeLibraryDir", "Ljava/lang/String;").ok()?.l()?;
-+        let path = JString::from(path);
-+        let path: String = env.get_string(&path).ok()?.into();
-+        Some(PathBuf::from(path))
-+    })
++pub fn load_native_library(name: &str) -> Result<(), String> {
++    let java = crate::java::java();
++    let mut env = java.vm.attach_current_thread().map_err(|error| error.to_string())?;
++    let name = env.new_string(name).map_err(|error| error.to_string())?;
++    let result = env.call_method(
++        java.view.as_obj(),
++        "loadNativeLibrary",
++        "(Ljava/lang/String;)V",
++        &[JValue::Object(&name)],
++    );
++    if result.is_err() {
++        let _ = env.exception_clear();
++    }
++    result.map(|_| ()).map_err(|error| error.to_string())
 +}
 +
 +pub fn read_asset(path: &str) -> Option<Vec<u8>> {

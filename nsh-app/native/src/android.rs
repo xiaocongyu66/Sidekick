@@ -12,7 +12,7 @@ use std::time::Duration;
 use flate2::read::GzDecoder;
 use libloading::Library;
 use nsh_core::prelude::*;
-use nsh_platform_android::{files_dir, native_library_dir, read_asset};
+use nsh_platform_android::{files_dir, load_native_library, read_asset};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::UnixStream;
@@ -147,9 +147,8 @@ fn start_runtime(files: &Path) -> Result<(), String> {
     fs::create_dir_all(&workspace).map_err(|error| format!("创建工作目录失败: {error}"))?;
     extract_runtime(files)?;
 
-    let library_dir = native_library_dir().ok_or_else(|| "无法取得 nativeLibraryDir".to_owned())?;
-    let library_path = library_dir.join("libnode.so");
-    let library = Library::new(&library_path).map_err(|error| format!("加载 libnode.so 失败: {error}"))?;
+    load_native_library("node").map_err(|error| format!("加载 libnode.so 失败: {error}"))?;
+    let library = Library::new("libnode.so").map_err(|error| format!("打开 libnode.so 失败: {error}"))?;
     let start_fn = *unsafe {
         library.get::<unsafe extern "C" fn(i32, *mut *const std::ffi::c_char) -> i32>(
             b"_ZN4node5StartEiPPc\0",

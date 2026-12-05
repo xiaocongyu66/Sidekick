@@ -4,7 +4,7 @@ use std::ffi::CString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::net::UnixStream as StdUnixStream;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -397,12 +397,128 @@ fn extract_runtime(files: &Path) -> Result<(), String> {
     }
     fs::create_dir_all(&destination)
         .map_err(|error| format!("创建 DSH 运行时目录失败: {error}"))?;
-    tar::Archive::new(GzDecoder::new(&archive[..]))
-        .unpack(&destination)
-        .map_err(|error| format!("解压 DSH 运行时失败: {error}"))?;
+    unpack_runtime(&archive, &destination)?;
     fs::write(version_path, version)
         .map_err(|error| format!("记录 DSH 运行时版本失败: {error}"))?;
     Ok(())
+}
+
+/// 逐条展开归档。Android 上 `fs::hard_link` 不可用，硬链接与符号链接条目都改为复制目标内容。
+fn unpack_runtime(archive: &[u8], destination: &Path) -> Result<(), String> {
+    let root = fs::canonicalize(destination)
+        .map_err(|error| format!("定位 DSH 运行时目录失败: {error}"))?;
+    let mut archive = tar::Archive::new(GzDecoder::new(archive));
+    for entry in archive
+        .entries()
+        .map_err(|error| describe("遍历 DSH 运行时归档失败", error))?
+    {
+        let mut entry = entry.map_err(|error| describe("读取 DSH 运行时条目失败", error))?;
+        let kind = entry.header().entry_type();
+        let path = entry
+            .path()
+            .map_err(|error| describe("读取 DSH 运行时条目路径失败", error))?
+            .into_owned();
+        let target = entry_path(&root, &path)
+            .ok_or_else(|| format!("归档条目路径越出运行时目录: {}", path.display()))?;
+        if kind.is_dir() {
+            fs::create_dir_all(&target)
+                .map_err(|error| format!("创建目录 {} 失败: {error}", target.display()))?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("创建目录 {} 失败: {error}", parent.display()))?;
+        }
+        if kind.is_hard_link() || kind.is_symlink() {
+            let link = entry
+                .link_name()
+                .map_err(|error| describe("读取归档链接目标失败", error))?
+                .ok_or_else(|| "归档链接条目缺少目标".to_owned())?;
+            let source = resolve_link(&root, &target, &link, kind.is_symlink())
+                .ok_or_else(|| format!("归档链接目标越出运行时目录: {}", link.display()))?;
+            copy_tree(&source, &target)?;
+            continue;
+        }
+        entry
+            .unpack(&target)
+            .map_err(|error| describe(&format!("解压 {} 失败", target.display()), error))
+            .map(|_| ())?;
+    }
+    Ok(())
+}
+
+fn entry_path(root: &Path, relative: &Path) -> Option<PathBuf> {
+    let mut target = root.to_path_buf();
+    for component in relative.components() {
+        match component {
+            Component::Normal(part) => target.push(part),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    Some(target)
+}
+
+/// 解析归档链接目标：硬链接相对归档根目录，符号链接相对条目自身所在目录。
+fn resolve_link(
+    root: &Path,
+    target: &Path,
+    link: &Path,
+    relative_to_entry: bool,
+) -> Option<PathBuf> {
+    let base = if relative_to_entry {
+        target.parent()?
+    } else {
+        root
+    };
+    let mut resolved = base.to_path_buf();
+    for component in link.components() {
+        match component {
+            Component::Normal(part) => resolved.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !resolved.starts_with(root) || resolved == root {
+                    return None;
+                }
+                resolved.pop();
+            }
+            _ => return None,
+        }
+    }
+    Some(resolved)
+}
+
+fn copy_tree(source: &Path, target: &Path) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(source)
+        .map_err(|error| format!("读取 {} 失败: {error}", source.display()))?;
+    if metadata.is_dir() {
+        fs::create_dir_all(target)
+            .map_err(|error| format!("创建目录 {} 失败: {error}", target.display()))?;
+        for entry in fs::read_dir(source)
+            .map_err(|error| format!("读取目录 {} 失败: {error}", source.display()))?
+        {
+            let entry =
+                entry.map_err(|error| format!("读取目录 {} 失败: {error}", source.display()))?;
+            copy_tree(&entry.path(), &target.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    if !metadata.is_file() {
+        return Err(format!("归档链接目标不是普通文件: {}", source.display()));
+    }
+    fs::copy(source, target)
+        .map(|_| ())
+        .map_err(|error| format!("复制 {} 失败: {error}", target.display()))
+}
+
+fn describe(label: &str, error: impl std::error::Error) -> String {
+    let mut message = format!("{label}: {error}");
+    let mut source = error.source();
+    while let Some(current) = source {
+        message.push_str(&format!(" (原因: {current})"));
+        source = current.source();
+    }
+    message
 }
 
 fn append_log(path: &Path, message: &str) {

@@ -62,6 +62,16 @@ jobs:
           cp pnpm-lock.yaml "$RUNNER_TEMP/pnpm-lock.yaml"
           du -sh "$RUNNER_TEMP/sidekick-dsh"
 
+      - name: Verify embedded DSH runtime archive
+        run: |
+          NAMES=$(tar -tzf "$RUNNER_TEMP/dsh-android-runtime.tar.gz")
+          LIST=$(tar -tvf "$RUNNER_TEMP/dsh-android-runtime.tar.gz")
+          echo "$NAMES" | grep -q '^\./src/host\.mjs$' || { echo 'runtime archive is missing src/host.mjs'; exit 1; }
+          if echo "$LIST" | grep -q '^[hl]'; then
+            echo 'runtime archive still contains hard or soft links'; exit 1
+          fi
+          echo "runtime archive entries: $(echo "$NAMES" | wc -l)"
+
       - name: Upload Web build
         uses: actions/upload-artifact@v4
         with:
